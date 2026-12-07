@@ -717,11 +717,12 @@ class Home:
         cond_anim(tile, foc, "zoom", end=106, center="auto", time=150, tween="cubic", easing="out")
         image(tile, "ui/shadow_tile.png", -40, -40, tw + 80, th + 80)
         image(tile, "ui/card.png", 0, 0, tw, th)
+        # Poster inset 2px so the frame's anti-aliased edge never shows poster colour outside it.
         poster = info(ids.stop(n, "poster"))
-        image(tile, poster, 0, 0, tw, th, visible="!" + is_["missing"], aspect="scale", diffuse="ui/mask_tile.png",
-              fade=200, background=True)
-        image(tile, poster, 0, 0, tw, th, "FF707070", is_["missing"], aspect="scale", diffuse="ui/mask_tile.png",
-              fade=200, background=True)
+        image(tile, poster, 2, 2, tw - 4, th - 4, visible="!" + is_["missing"], aspect="scale",
+              diffuse="ui/mask_tile.png", fade=200, background=True)
+        image(tile, poster, 2, 2, tw - 4, th - 4, "FF707070", is_["missing"], aspect="scale",
+              diffuse="ui/mask_tile.png", fade=200, background=True)
         image(tile, "ui/dots_tile.png", 0, 0, tw, th, visible=is_["missing"])
         image(tile, "ui/lock.png", (tw - 64) // 2, (th - 64) // 2, 64, 64, visible=is_["missing"])
         image(tile, "ui/shade_tile.png", 0, 0, tw, th, visible="!" + is_["missing"])
@@ -896,7 +897,8 @@ class Detail:
         sub(eps, "midtexture", WHITE_TEX, colordiffuse=AMBER)
         label(g, info(ids.D_EPSTEXT), cx0 + 380, ey - 17, 500, 40, "font13", MUTED, "left", "center",
               full(ids.D_EPSTEXT))
-        row = grouplist(g, ids.D_BUTTONS, cx0, ey + 30, colw, BTN_H, gap=14)
+        row = grouplist(g, ids.D_BUTTONS, cx0, ey + 8, colw, BTN_H, gap=14)
+        cond_anim(row, full(ids.D_EPSTEXT), "slide", end="0,38", time=0)
         play_keys = [("btn_resume", eq(ids.D_PLAY_LABEL, "resume")), ("btn_again", eq(ids.D_PLAY_LABEL, "again")),
                      ("btn_watch", eq(ids.D_PLAY_LABEL, "watch"))]
         faces = eq(ids.D_INTRO, 1)

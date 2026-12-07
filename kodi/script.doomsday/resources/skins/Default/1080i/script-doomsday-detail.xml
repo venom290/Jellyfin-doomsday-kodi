@@ -348,11 +348,12 @@
       </control>
       <control type="grouplist" id="200">
         <left>410</left>
-        <top>436</top>
+        <top>414</top>
         <width>930</width>
         <height>76</height>
         <orientation>horizontal</orientation>
         <itemgap>14</itemgap>
+        <animation effect="slide" condition="!String.IsEmpty(Window.Property(d.eps))" end="0,38" time="0">Conditional</animation>
         <control type="group">
           <left>0</left>
           <top>0</top>

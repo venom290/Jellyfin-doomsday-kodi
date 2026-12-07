@@ -12,13 +12,21 @@ there, then here.
    sprite and road strip into `resources/skins/Default/media/`, and writes
    `media/manifest.json` and `resources/layout/<route>.json`.
 2. `kodi/tools/gen_skin.py`: writes
-   `resources/skins/Default/1080i/script-doomsday-home-<route>.xml` from the
-   layouts and the manifest.
+   `resources/skins/Default/1080i/script-doomsday-home-<route>.xml` and
+   `script-doomsday-detail.xml` from the layouts and the manifest (text image
+   sizes come from the manifest, so both are regenerated on every build).
 3. `kodi/tools/build_repo.py --base-url URL`: runs 1 and 2, then zips the
    add-on into a Kodi repository under `kodi/dist/repo/`.
 
-Hand-written XML (not generated): `script-doomsday-detail.xml`.
 Everything under media/, layout/ and the generated XML is gitignored.
+
+Texture paths: a media-relative path set through a property (`road/…png`,
+`t/hero/…png`, `d/cd/1.png`, `ui/seg_….png`) resolves from the add-on's
+`media/` folder (verified in Kodi 20.5, also for controls that start hidden).
+Images masked with a `diffuse` texture use `scalediffuse="false"`, so posters,
+photos and backdrops of any aspect ratio are cropped cleanly. During
+development Kodi keeps textures cached across window reopens: restart Kodi
+after rebuilding media/ (XML changes are picked up on reopen).
 
 ## Design tokens (Kodi AARRGGBB)
 
@@ -39,7 +47,10 @@ the owner's skin is not Estuary.
 
 ## Media (paths relative to `resources/skins/Default/media/`)
 
-- `ui/white.png` 8×8 white (tint for solid fills).
+- `ui/white.png` 8×8 white (tint for solid fills). `ui/play.png` 32×32 play
+  triangle (primary buttons), `ui/pill.png` 40×40 (`border="20"`, status pill),
+  `ui/sheet_border.png` (`border="24"`), `ui/mask_detail.png` 1400×420 (detail
+  backdrop diffuse: rounded top corners, fades out downwards).
 - Tiles (150×225): `ui/mask_tile.png` (poster `diffuse` mask), `ui/card.png`,
   `ui/shadow_tile.png` (230×305, place at tile −40,−40), `ui/frame_missing.png`
   (dashed 14%), `ui/frame_owned.png` (40%), `ui/frame_watched.png` (white 4px),
@@ -52,9 +63,11 @@ the owner's skin is not Estuary.
 - 9-slice (use `border="12"` on 48×48 sources): `ui/panel.png`,
   `ui/panel_border.png`, `ui/btn.png`, `ui/btn_border.png`, `ui/btn_focus.png`,
   `ui/sheet.png` (radius 22; use `border="24"`).
-- Saga bar segments 16×16 (`border="4"`): `ui/seg_missing.png`,
-  `ui/seg_owned.png`, `ui/seg_inProgress.png`, `ui/seg_watched.png`,
-  `ui/seg_next_owned.png`, `ui/seg_next_inProgress.png`.
+- Saga bar segments 16×16 (stretched): `ui/seg_missing.png`,
+  `ui/seg_owned.png`, `ui/seg_inProgress.png`, `ui/seg_watched.png`; up next
+  20×20 (`border="5"`, red outline 2px outside the fill): `ui/seg_next_owned.png`,
+  `ui/seg_next_inProgress.png`. The skin draws a segment whose texture name
+  contains `_next_` 4px larger on every side.
 - Full-size shades/fields: `ui/hero_shade.png` 1920×880, `ui/hero_plain.png`
   (stretch), `ui/halftone_hero.png` 1920×880, `ui/grain.png` (stretch to
   1920×880), `ui/chapter_shade.png` / `ui/chapter_plain.png` /
@@ -69,20 +82,25 @@ the owner's skin is not Estuary.
   cd_days, cd_hours, cd_minutes, cd_seconds, out_now, ribbon_upnext,
   ribbon_continue, met_label, loading, went_wrong, st_missing, st_owned,
   st_inProgress, st_watched, f_owned, f_watched, f_sq (red, untinted),
-  fin_days, fin_day, ticker_title, fin_title, fin_when, ch_<slug(title)>,
-  chnum_01…chnum_NN.
+  fin_days, fin_day, ticker_title, fin_title, fin_when, hero_empty ("NOTHING
+  FROM THIS ROUTE IS IN YOUR LIBRARY YET."), fin_name (the finale character's
+  name at finale size), ch_<slug(title)>, chnum_01…chnum_NN.
 - Digits: `manifest.digits[set]` → `{w (advance), h, cap_top, cap_h, glyphs:
   {"0".."9": {tex, w}, "%"/":"…}}`, sets `cd` (96px), `pct` (110px),
-  `pctsign` (48px, only `%`), `met` (62px), `facts` (28px), `when` (30px).
+  `pctsign` (40px, only `%`), `met` (62px), `facts` (28px), `when` (30px);
+  `pct` is 80px.
   Every digit image of a set is `w`×`h`, so a number is a horizontal grouplist
   of K image controls of width `w`; unused slots have an empty texture and a
   `visible` condition on it, so the grouplist closes the gap (use the
-  grouplist `align` to left/centre/right-align the number).
+  grouplist `align` to left/centre/right-align the number). The property
+  `<prefix>.d<i>` holds the glyph's texture path
+  (`manifest.digits[set].glyphs[ch].tex`, e.g. `d/cd/7.png`) or "".
 - Per node: `manifest.hero_title[key]` (960×230, text bottom-left, ≤2 lines),
   `manifest.hero_meta[key]` ("2021 · PHASE FOUR · SEASON 1"), `manifest.meta[key]`
   (stop meta static part "2008 · " incl. trailing space), `manifest.name[character
   name]` (180 wide, 2 lines centred).
 - Per route (in `layout/<route>.json`): `eyebrow`, `tab`, `tab_count`,
+  `hero_name` (route name as a 960×230 hero title, shown when `hero.empty`),
   `met_of` (" OF 119 "), per stop `label` (title lines, aligned to its side,
   `w` = room, `lh` = line height) and `road` `{unlit, in, full}` (840×280 strips
   placed at x = 540, covering the whole row), per chapter `facts`.
@@ -95,7 +113,7 @@ stops[]: i, key, x (tile centre), tilt (deg, SVG sense: + is clockwise),
          left (label left of tile), room, label{tex,w,h,cap_top,cap_h,lh,lines},
          type (movie|tv), road{unlit,in,full}, chapter
 chapters[]: c, title, offset, count, facts{tex,w,h,cap_top,cap_h}, debuts
-eyebrow, tab, tab_count, met_of: text images
+eyebrow, tab, tab_count, met_of: text images; hero_name: texture path
 debuts, finale (bool)
 ```
 
@@ -105,8 +123,10 @@ Background: full-screen ink. Control `PAGE` (100) is a vertical grouplist at
 0,0 1920×1080 with `itemgap = -2·MARGIN` (MARGIN 280). Every direct child is a
 group **with an id** whose height is its content height + 2·MARGIN, with its
 content offset by MARGIN from the top; the hero has no top margin (height
-HERO_H + MARGIN, content at 0). Kodi scrolls the grouplist just enough to show
-the focused child, so the margin gives one full row of look-ahead.
+HERO_H + MARGIN, content at 0) and the finale, the last child, has no bottom
+margin (height FINALE_H + MARGIN), so scrolling to the end shows the whole
+panel. Kodi scrolls the grouplist just enough to show the focused child, so
+the margin gives one full row of look-ahead.
 **Grouplist children do not get automatic up/down navigation** (they are
 groups): every focusable control gets explicit `<onup>`/`<ondown>` to the
 previous/next focusable thing in page order, and `<onleft>`/`<onright>` inside
@@ -119,96 +139,123 @@ stop_group(n) for each of its stops, then FINALE 9000 (if any).
 Focus order (down): hero buttons → controls row → chapter 0 faces (or its
 button) → stops of chapter 0 → chapter 1 … → finale button. Up reverses.
 Default focus: BTN_PLAY if visible, else BTN_DETAILS, else the first tab.
+The window's `defaultcontrol` is HERO_BUTTONS (first visible hero button), but
+visibility is evaluated before Python sets any property, so Python sets the
+focus once the first state is applied. Navigation targets that are grouplists
+(HERO_BUTTONS from the tabs, CONTROLS_ROW from the hero and chapter 0) return
+to the last focused child; CONTROLS_ROW defaults to this window's own tab.
+Moving onto a hidden control continues in the same direction (Kodi follows the
+hidden control's own navigation), so hidden buttons and empty lists are skipped.
 A `LOADING` (90) overlay (ink + "LOADING YOUR PATH" pulsing) sits above the
 page while `!String.IsEqual(Window.Property(dd.ready),1)`.
 
 ### Hero (content 1920×880)
 Backdrop `hero.backdrop` (aspect scale, top-aligned, fadetime 400, WindowOpen
 fade + zoom 104→100 over 1200 ms) or `ui/hero_plain.png` + halftone when
-empty; `ui/hero_shade.png`; grain. DOOMSDAY wordmark top-left (96, 56); user
-name `dd.user` top-right (skin font, muted). Eyebrow at y 236. Tag (y 286):
-red block with tag text (`upnext`/`continue`) or white block with ink text
-(`caughtup`). Title zone y 330–560: logo `hero.logo` (max 640×210, keep,
-bottom-left) when set, else `hero.title` image (960×230 bottom-left) or the
-`hero.titletext` label. Meta `hero.meta` at y 584. Episode bar (y 640):
-HERO_EPS progress 270×6 + `hero.eps` text. Buttons at y 676, h 76:
+empty; `ui/hero_shade.png`; grain. DOOMSDAY wordmark top-left (96, 60); user
+name `dd.user` top-right (skin font, muted). Text column (y = cap tops), laid
+out bottom-up like upstream: eyebrow 214, tag 254 (h 38): red block with tag
+text (`upnext`/`continue`) or white block with ink text (`caughtup`). Title
+zone y 316–546: logo `hero.logo` (max 640×193, keep, bottom-left) when set,
+else `hero.title` image (960×230, text at the bottom) or the `hero.titletext`
+label. The eyebrow and tag slide down by the empty space above the featured
+title's text (the generator measures every `hero_title` image), so the tag
+always sits just above the title. Meta `hero.meta` at 546. Episode bar (y 600):
+HERO_EPS progress 270×6 + `hero.eps` text; when `hero.eps` is empty the whole
+column slides down 36 px instead. Buttons at y 636, h 76:
 BTN_PLAY (red fill; label watch/resume per `hero.play`, hidden when empty),
 BTN_DETAILS, BTN_ONMAP (secondary: ink 60% + line border; focused: white fill,
-ink label). Stats at y 770: saga % (digits `saga.pct`, `%` from `pctsign`,
-muted), `saga.text` (font13), and right-aligned "N OF M CHARACTERS MET"
-(`met.n` digits + `met_of` + `met_label`; hidden unless `met.show`). Saga bar
-at y 852, h 12: one image per stop, texture `saga.seg.<n>`, widths =
-(1728 − 3·(count−1)) / count, gap 3. `hero.empty` = 1: show
-`hero.routename` as the title, "Nothing from this route is in your library
-yet." as meta, no tag, no buttons except the tabs below.
+ink label). BTN_ONMAP shows when `hero.tag` is upnext or continue. Stats,
+baseline y 822: saga % (digits `saga.pct`, `%` from `pctsign`, muted),
+`saga.text` (font13, muted; may contain [B]/[COLOR]), and right-aligned "N OF M
+CHARACTERS MET" (`met.n` digits + `met_of` + `met_label`; hidden unless
+`met.show`). Saga bar at y 844, h 12: one image per stop, texture
+`saga.seg.<n>`, integer widths summing to 1728 − 3·(count−1), gap 3.
+`hero.empty` = 1: the route's `hero_name` image as the title (`hero.routename`
+is not shown by the skin), the `hero_empty` words as meta, no tag, no hero
+buttons (focus goes to the tabs).
 
-### Ticker (content 190; panel at 96,10 1728×170)
-`ui/ticker_bg.png`, halftone tinted doom 16%, `ui/ticker_fade.png`, 1px doom
-30% border (9-slice). Left: `final_stop` (doom), `ticker_title` (fg), 
+### Ticker (content 190; panel at 96,5 1728×180)
+`ui/ticker_bg.png`, halftone tinted doom 16%, `ui/ticker_fade.png`, doom 30%
+border (9-slice). Left: `final_stop` (doom), `ticker_title` (fg),
 `ticker.date` (font13, muted). Right: four tiles DAYS : HOURS : MINUTES :
-SECONDS (tile 150×120, ink 70% + line border; lead tile doom border; digits
+SECONDS (tile 150×120, black 70% + doom 25% border; lead tile doom 55% border; digits
 `cd.days` (centred, K=3, doom), `cd.hours`/`cd.minutes`/`cd.seconds` (K=2, fg);
 dim `:` between tiles; labels under tiles). `cd.out` = 1 replaces the tiles
 with `out_now` in doom.
 
 ### Controls (content 160)
 CONTROLS_ROW horizontal grouplist at (96, 24) h 80: one tab per pack route
-(TAB_BASE + i; text `tab` + `tab_count`; dim, muted when focused, fg when it
-is this window's route, with a 3px red underline on the active route), then
-BTN_PLAYLIST (secondary button; label by `pl.state`: save / update / saving),
-then BTN_OPTIONS (label MORE). `pl.note` under the row at y 118 (font12, muted).
+(TAB_BASE + i, i = position in `manifest.routes`, which is pack order; text
+`tab` + `tab_count`; dim, fg when it is this window's route, with a 3px red
+underline on the active route; focused: white fill, ink text like the other
+TV buttons), then a spacer that right-aligns BTN_PLAYLIST (secondary button;
+label by `pl.state`: save / update / saving) and BTN_OPTIONS (label MORE). A
+1px line under the row; `pl.note` under it, right-aligned (font12, muted).
 
-### Chapter header c (content 800; panel at 96,20 1728×760)
+### Chapter header c (content 800; panel at 96,20 1728×760; a chapter without debuts is 440 tall)
 `c<c>.scene` backdrop (aspect scale) + `ui/chapter_shade.png`, or
 `ui/chapter_plain.png` + halftone when empty; 1px line border. `chnum_NN` red
-at (156, 110); `ch_<slug>` title (fg) below; facts at y ≈ 330: the route's
+at (156, 96); `ch_<slug>` title (fg) below; facts at y 312: the route's
 `facts` image (years ▪ N TITLES ▪, coloured) then `c<c>.owned` digits +
 `f_owned` + `f_sq` + `c<c>.watched` digits + `f_watched` (muted; fg when
-`c<c>.done`). `introducing` (muted) at y 400; chapter_faces(c) list at
-(156, 440) 1608×300, horizontal, item 170 wide: 124px circular photo
-(`ListItem.Art(thumb)`, mask_circle; dimmed `FF6E6E6E` unless state met),
-initials label under it, ring (red if met, line otherwise), name image
-`ListItem.Art(name)` (fg if met, dim otherwise; label fallback), debut title
-`ListItem.Label2` (font12, dim). Focused item: zoom 108 + white ring. If the
+`c<c>.done`). `introducing` (muted) at y 386; chapter_faces(c) list at
+(156, 416) 1608×300, horizontal, item 184 wide: 124px circular photo
+(`ListItem.Art(thumb)`, mask_circle; dimmed `FF6E6E6E` when unmet, `FF464646`
+when locked), initials label under it, ring (red if met, line otherwise), name
+image `ListItem.Art(name)` (fg if met, muted if unmet, dim if locked; label
+fallback), debut title `ListItem.Label2` (font12, dim). Focused item (list
+focused): zoom 108 + white ring. If the
 chapter has no debuts, chapter_button(c) (invisible, panel-sized, white
 border when focused) is the focus target instead.
 
 ### Stop n (content 280, the row is the road)
 Road strip `s<n>.road` at (540, 0) 840×280. Tile group centred at (x, 140),
-150×225, rotated by −tilt in Kodi's sense (check the screenshot: even stops
-lean one way, odd the other, like upstream), zoom 112 when `s<n>.next`, zoom
-106 when the stop button has focus. Inside: shadow, card, poster
-`s<n>.poster` (mask_tile; for missing: colordiffuse FF707070 + dots + lock),
+150×225, rotated by `end = −tilt` (Kodi's positive angle is anticlockwise, SVG's
+clockwise: even stops lean anticlockwise, odd clockwise, as upstream), zoom 112
+when `s<n>.next`, zoom 106 when the stop button has focus. Inside: shadow, card,
+poster `s<n>.poster` (inset 2px, mask_tile; for missing: colordiffuse FF707070
++ dots + lock),
 shade (owned), episode bar (stop_progress(n), visible when `s<n>.eps`),
 frame by status (missing / owned / watched / red when inprogress or next;
 focus frame when focused), seal when watched, ribbon above the tile when next
-(red bar 150×28 with ribbon_upnext / ribbon_continue). stop_button(n) is a
+(red bar 150×28 with ribbon_continue when inprogress, else ribbon_upnext;
+it reaches into the row above). stop_button(n) is a
 transparent focusable button over the tile. Label: the stop's `label` image
 (fg; dim when missing) beside the tile (`left` → right-aligned ending at
-x − 75 − 26; else starting at x + 75 + 26), vertically centred with the
-meta line under it. Meta line: horizontal grouplist (align right when `left`)
+x − 75 − 26; else starting at x + 75 + 26), vertically centred on the tile
+together with the meta line under it (meta cap top 22px below the last title
+baseline). Meta line: horizontal grouplist (align right when `left`)
 of `meta[key]` static part + one status word (`st_*`), muted; red when
 inprogress or next.
 
 ### Finale (content 900; panel at 96,20 1728×860)
-`fin.bg` (aspect scale, top) at 78%, `ui/finale_glow.png`, halftone (doom
-16%), `ui/finale_shade.png`, doom 30% border. Centred column: `road_ends`
-(doom), `fin_title` (fg), "`fin.days` DAYS · IN THEATERS DEC 18, 2026"
-(`fin.days` digits in doom + `fin_days`/`fin_day` + `fin_when`, muted; just
-`fin_when` when released), `introducing`, 220px face `fin.face` with doom
-ring, `fin.name` image tinted doom, `fin.actor` (font13, muted).
-FINALE_BTN covers the panel (focus: doom border).
+Base fill FF07130D, `fin.bg` (aspect scale, top) at 78%,
+`ui/finale_glow.png`, halftone (doom 16%), `ui/finale_shade.png`. Centred
+column (cap tops): `road_ends` (doom) 250, `fin_title` (fg) 286, at 470
+"`fin.days` DAYS · IN THEATERS DEC 18, 2026" (`fin.days` digits in doom +
+`fin_days`/`fin_day` by `fin.dayword` + `fin_when`, muted; just `fin_when`
+when `fin.days.d0` is empty), `introducing` 540 (when there is a face), 180px
+face `fin.face` with doom ring, the name: when `fin.name` is non-empty the
+skin shows the build's `words.fin_name` image (same character, finale size)
+tinted doom, else the `fin.nametext` label; `fin.actor` (font13, muted).
+FINALE_BTN covers the panel (doom 30% border; focused: doom 4px border).
 
 ## Detail dialog: `script-doomsday-detail.xml` (WindowXMLDialog)
 
-Scrim; sheet 1400×820 centred (`ui/sheet.png`, ink-2); `d.backdrop` across
-the sheet top 1400×420 with a fade to ink-2; poster `d.poster` 300×450 at the
-left (missing: dimmed + dots + lock); right column: status pill (`d.status`,
-amber for inprogress, red for next), title image `d.title` (960×230) or label,
-meta `d.meta`, `d.statusline` (font13), episode bar (D_EPS + `d.eps`),
-buttons D_PLAY (label by `d.play`, hidden when empty), D_EPISODES (when
-`d.tv`), D_CLOSE; D_FACES list (same item layout as chapter faces) when
-`d.intro`.
+Scrim; sheet 1400×820 centred (`ui/sheet.png`, ink-2; border line-strong,
+doom when watched); `d.backdrop` across the sheet top 1400×420 (dimmed,
+`ui/mask_detail.png` fades it into ink-2); poster `d.poster` 300×450 at the
+left (missing: dimmed + dots + lock); right column: status pill (`d.status`
+word: watched doom, inprogress amber, owned/missing muted; when `d.next`: red
+"CONTINUE WATCHING" / "UP NEXT"), title image `d.title` (the 960×230 hero
+title at 80%) or label, meta `d.meta`, `d.statusline` (font13), episode bar
+(D_EPS + `d.eps`, amber; the buttons move down when it shows), buttons in
+D_BUTTONS (200): D_PLAY (label by `d.play`, hidden when empty), D_EPISODES
+(when `d.tv`), D_CLOSE; D_FACES list (chapter face layout without the debut
+title, 224 high) when `d.intro`. Default focus: D_BUTTONS (its first visible
+button). Setting the properties before `doModal()` lets that default land on
+D_PLAY without a focus change after the dialog opens.
 
 ## Runtime behaviour (Python)
 
