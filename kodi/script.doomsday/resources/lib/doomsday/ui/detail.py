@@ -1,7 +1,9 @@
 """The title sheet (NodeCard.svelte): script-doomsday-detail.xml, a WindowXMLDialog.
 
-The dialog only shows a bind.DetailModel and reports what was chosen; the home
-window does the playing, so playback has one owner.
+The dialog only shows a bind.DetailModel and reports what was chosen (an
+action id from ui/actions.py); the home window does the playing, so playback
+has one owner. MORE opens the title's action list over the sheet; picking
+one closes the sheet and reports it.
 """
 
 import os
@@ -11,12 +13,14 @@ import xbmc
 import xbmcgui
 
 from ..kodi import util
-from . import bind, ids
+from . import actions, bind, ids
 
 XML = "script-doomsday-detail.xml"
 
-PLAY = "play"
-EPISODES = "episodes"
+PLAY = actions.PLAY
+EPISODES = actions.CHOOSE_EPISODE
+ROUTE = actions.ROUTE_FROM_HERE
+BUTTONS = {ids.D_PLAY: PLAY, ids.D_EPISODES: EPISODES, ids.D_PLAYROUTE: ROUTE}
 
 PLAY_WORDS = {"watch": "Watch", "resume": "Resume", "again": "Watch again"}
 
@@ -54,8 +58,9 @@ def face_items(faces: Sequence[bind.Face]) -> List[xbmcgui.ListItem]:
 class DetailDialog(xbmcgui.WindowXMLDialog):
     """Construct with (XML, util.ADDON_PATH, "Default", "1080i"), then setup(model)."""
 
-    def setup(self, model: bind.DetailModel) -> None:
+    def setup(self, model: bind.DetailModel, more: Optional[List[actions.Action]] = None) -> None:
         self.model = model
+        self.more = list(more or [])
         self.choice = None  # type: Optional[str]
         self._inited = False
 
@@ -66,7 +71,7 @@ class DetailDialog(xbmcgui.WindowXMLDialog):
         m = self.model
         for k, v in m.props.items():
             self.setProperty(k, v)
-        if m.props.get(ids.D_EPSTEXT):
+        if m.props.get(ids.D_EPSFILL):
             try:
                 self.getControl(ids.D_EPS).setPercent(m.eps_percent)
             except (RuntimeError, TypeError):
@@ -87,19 +92,29 @@ class DetailDialog(xbmcgui.WindowXMLDialog):
         focus_control(self, target)
 
     def onClick(self, control_id: int) -> None:
-        if control_id == ids.D_PLAY:
-            self.choice = PLAY
+        if control_id in BUTTONS:
+            self.choice = BUTTONS[control_id]
             self.close()
-        elif control_id == ids.D_EPISODES:
-            self.choice = EPISODES
-            self.close()
+        elif control_id == ids.D_MORE:
+            self._more()
         elif control_id == ids.D_CLOSE:
             self.close()
         # D_FACES: every face here debuts in this very title; nothing more to open.
 
-    def onAction(self, action) -> None:
-        if action.getId() in (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK):
+    def _more(self) -> None:
+        if not self.more:
+            return
+        i = xbmcgui.Dialog().contextmenu(actions.labels(self.more))
+        if 0 <= i < len(self.more):
+            self.choice = self.more[i][0]
             self.close()
+
+    def onAction(self, action) -> None:
+        aid = action.getId()
+        if aid in (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK):
+            self.close()
+        elif aid == xbmcgui.ACTION_CONTEXT_MENU:
+            self._more()
 
 
 def focus_control(win, control_id: int, tries: int = 10) -> bool:
@@ -116,19 +131,20 @@ def focus_control(win, control_id: int, tries: int = 10) -> bool:
     return False
 
 
-def show(model: bind.DetailModel) -> Optional[str]:
-    """Open the sheet for a title; returns PLAY, EPISODES or None."""
+def show(model: bind.DetailModel, more: Optional[List[actions.Action]] = None) -> Optional[str]:
+    """Open the sheet for a title; returns the chosen action id (ui/actions.py) or None.
+    `more`: the title's action list for MORE."""
     if not os.path.exists(skin_file(XML)):
-        return _fallback(model)
+        return _fallback(model, more)
     dlg = DetailDialog(XML, util.ADDON_PATH, "Default", "1080i")
-    dlg.setup(model)
+    dlg.setup(model, more)
     dlg.doModal()
     choice = dlg.choice
     del dlg
     return choice
 
 
-def _fallback(model: bind.DetailModel) -> Optional[str]:
+def _fallback(model: bind.DetailModel, more: Optional[List[actions.Action]] = None) -> Optional[str]:
     """A plain list when this build has no sheet XML."""
     p = model.props
     options, choices = [], []
@@ -138,8 +154,12 @@ def _fallback(model: bind.DetailModel) -> Optional[str]:
     if p.get(ids.D_TV):
         options.append("Episodes")
         choices.append(EPISODES)
+    for a, label in more or []:
+        if a not in choices:
+            options.append(label)
+            choices.append(a)
     options.append("Close")
     choices.append(None)
-    heading = "{}  ·  {}".format(model.node.title, p.get(ids.D_STATUSLINE, ""))
+    heading = "{}  ·  {}".format(model.node.title, p.get(ids.D_STATUSLINE) or p.get(ids.D_EPSTEXT, ""))
     i = xbmcgui.Dialog().select(heading, options)
     return choices[i] if 0 <= i < len(choices) else None

@@ -17,17 +17,28 @@ from typing import Any, Callable, Dict, List, Optional
 import xbmc
 import xbmcgui
 
+from ..api import library
 from ..api.http import HttpError
 from ..core import countdown as cdown
 from ..core import logic
-from ..core.models import NodeState, PackSummary, PathState
+from ..core.models import OWNED, NodeState, PackSummary, PathState
 from ..kodi import util
-from . import bind, detail, ids
+from . import actions, bind, detail, ids
 
 BACK_ACTIONS = (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK)
 MOVE_ACTIONS = tuple(getattr(xbmcgui, a, -1) for a in (
     "ACTION_MOVE_LEFT", "ACTION_MOVE_RIGHT", "ACTION_MOVE_UP", "ACTION_MOVE_DOWN", "ACTION_PAGE_UP",
     "ACTION_PAGE_DOWN", "ACTION_MOUSE_WHEEL_UP", "ACTION_MOUSE_WHEEL_DOWN", "ACTION_MOUSE_MOVE"))
+# Kodi action ids (xbmcgui names them too; the numbers are Kodi's own and never change).
+ACTION_MOVE_LEFT, ACTION_MOVE_RIGHT = 1, 2
+ACTION_PAGE_UP, ACTION_PAGE_DOWN = 5, 6
+ACTION_PAUSE, ACTION_PLAYER_PLAY, ACTION_PLAYER_PLAYPAUSE = 12, 79, 229
+ACTION_PLAYER_FORWARD, ACTION_PLAYER_REWIND = 77, 78
+ACTION_CHANNEL_UP, ACTION_CHANNEL_DOWN = 184, 185
+PLAY_ACTIONS = (ACTION_PLAYER_PLAY, ACTION_PLAYER_PLAYPAUSE, ACTION_PAUSE)
+PLAYER_KEYS = PLAY_ACTIONS + (ACTION_PLAYER_FORWARD, ACTION_PLAYER_REWIND)   # left alone while a video plays
+PREV_CHAPTER = (ACTION_PAGE_UP, ACTION_CHANNEL_UP, ACTION_PLAYER_REWIND)
+NEXT_CHAPTER = (ACTION_PAGE_DOWN, ACTION_CHANNEL_DOWN, ACTION_PLAYER_FORWARD)
 MAX_TABS = 8
 REFRESH_AFTER_PLAYBACK = (3, 10)   # seconds after playback stops
 
@@ -291,17 +302,31 @@ class HomeWindow(xbmcgui.WindowXML):
     # -- remote ------------------------------------------------------------------------
 
     def onAction(self, action) -> None:
+        """Kodi has already moved the focus (the skin's navigation) when this runs.
+        The key map is in kodi/CONTRACT.md ("Remote keys")."""
         aid = action.getId()
         if aid in MOVE_ACTIONS:
             self._user_focus = self._focused() or self._user_focus
+        if aid in PLAYER_KEYS and xbmc.getCondVisibility("Player.HasVideo"):
+            return  # the player's keys keep their meaning while a video plays
         if aid in BACK_ACTIONS:
-            self._close((CLOSED,))
+            self._back()
         elif aid == xbmcgui.ACTION_CONTEXT_MENU:
-            self._options()
+            self._context_menu()
         elif aid == xbmcgui.ACTION_SHOW_INFO:
-            node = self._node_for_control(self._focused())
+            cid = self._focused()
+            node = self._node_for_control(cid)
             if node:
                 self._detail(node)
+            elif cid == ids.FINALE_BTN:
+                self._finale_info()
+        elif aid in PLAY_ACTIONS:
+            self._play_key()
+        elif aid in PREV_CHAPTER or aid in NEXT_CHAPTER:
+            self._jump(-1 if aid in PREV_CHAPTER else 1)
+        elif aid in (ACTION_MOVE_LEFT, ACTION_MOVE_RIGHT) and self._on_road():
+            # Stops and header buttons have no horizontal neighbours: Left/Right jump chapters.
+            self._jump(-1 if aid == ACTION_MOVE_LEFT else 1)
         elif aid in MOVE_ACTIONS:
             self._follow_focus(self._focused())
 
@@ -322,6 +347,8 @@ class HomeWindow(xbmcgui.WindowXML):
             self._switch_route(cid - ids.TAB_BASE)
         elif cid == ids.BTN_PLAYLIST:
             self._sync_playlist()
+        elif cid == ids.BTN_PLAYROUTE:
+            self._play_route()
         elif cid == ids.BTN_OPTIONS:
             self._options()
         elif cid == ids.FINALE_BTN:
@@ -349,21 +376,104 @@ class HomeWindow(xbmcgui.WindowXML):
             except (RuntimeError, TypeError):
                 return None
             return self.state.node(item.getProperty(ids.FACE_KEY)) if item else None
-        if cid in (ids.BTN_DETAILS, ids.BTN_PLAY):
+        if cid in (ids.BTN_DETAILS, ids.BTN_PLAY, ids.BTN_ONMAP):
             return logic.featured(self.state)
         return None
 
+    def _on_road(self) -> bool:
+        cid = self._focused()
+        c = ids.chapter_index(cid)
+        return ids.stop_index(cid) >= 0 or (c >= 0 and cid == ids.chapter_button(c))
+
+    def _tab_id(self) -> int:
+        tabs = self.ctx.tabs
+        if self.ctx.route in tabs[:MAX_TABS]:
+            return ids.TAB_BASE + tabs.index(self.ctx.route)
+        return ids.TAB_BASE
+
+    # -- remote --------------------------------------------------------------------------
+
+    def _back(self) -> None:
+        """Back on the map returns to the route tabs; Back at the top leaves Doomsday."""
+        if bind.on_map(self._focused()) and self._focus(self._tab_id(), tries=3):
+            return
+        self._close((CLOSED,))
+
+    def _jump(self, step: int) -> None:
+        """Previous (-1) / next (+1) chapter header."""
+        target = bind.chapter_jump(self._focused(), self.ctx.layout, step, bool(self.ctx.layout.get("finale")))
+        if target == ids.CONTROLS_ROW:
+            target = self._tab_id()
+        if target:
+            self._focus(target, tries=5)
+
+    def _play_key(self) -> None:
+        cid = self._focused()
+        if cid == ids.FINALE_BTN:
+            node = self._finale_node()
+            if node is not None:
+                self._play(node)
+            return
+        node = self._node_for_control(cid)
+        if node is not None:
+            self._play(node)
+
+    def _context_menu(self) -> None:
+        """On a stop, a face or the hero: that title's actions; anywhere else: the options."""
+        node = self._node_for_control(self._focused())
+        if node is None:
+            self._options()
+        else:
+            self._title_menu(node)
+
     # -- actions -----------------------------------------------------------------------
+
+    def _actions(self, node: NodeState, in_detail: bool = False) -> List[actions.Action]:
+        return actions.title_actions(node, in_library=self._in_library(node),
+                                     can_play=self.ctx.playback is not None, in_detail=in_detail)
+
+    def _title_menu(self, node: NodeState) -> None:
+        acts = self._actions(node)
+        i = xbmcgui.Dialog().contextmenu(actions.labels(acts))
+        if 0 <= i < len(acts):
+            self._do(node, acts[i][0])
+
+    def _do(self, node: NodeState, action: str) -> None:
+        if action == actions.PLAY:
+            self._play(node)
+        elif action == actions.PLAY_FROM_START:
+            self._play(node, from_start=True)
+        elif action == actions.CHOOSE_EPISODE:
+            self._play(node, episodes=True)
+        elif action == actions.ROUTE_FROM_HERE:
+            self._play_route(node)
+        elif action in (actions.MARK_WATCHED, actions.MARK_UNWATCHED):
+            self._mark(node, action == actions.MARK_WATCHED)
+        elif action == actions.OPEN_IN_LIBRARY:
+            self._open_in_library(node)
+        elif action == actions.DETAILS:
+            self._detail(node)
+        elif action == actions.OPTIONS:
+            self._options()
 
     def _detail(self, node: NodeState) -> None:
         model = bind.detail(node, self.state, self.ctx.manifest, self.ctx.app.api)
-        choice = detail.show(model)
-        if choice == detail.PLAY:
-            self._play(node)
-        elif choice == detail.EPISODES:
-            self._play(node, episodes=True)
+        choice = detail.show(model, self._actions(node, in_detail=True))
+        if choice:
+            self._do(node, choice)
 
-    def _play(self, node: NodeState, episodes: bool = False) -> None:
+    def _in_library(self, node: NodeState) -> bool:
+        """Jellyfin for Kodi synced the title into Kodi's library (read-only lookup)."""
+        if not node.owned:
+            return False
+        try:
+            from ..playback.player import library_item
+            return library_item(node.item_id) is not None
+        except Exception as e:  # never let a lookup problem break a menu
+            util.log("library lookup failed: {!r}".format(e), xbmc.LOGWARNING)
+            return False
+
+    def _play(self, node: NodeState, episodes: bool = False, from_start: bool = False) -> None:
         pb = self.ctx.playback
         if pb is None:
             util.notify("Playback isn’t available in this build.")
@@ -372,10 +482,103 @@ class HomeWindow(xbmcgui.WindowXML):
             if episodes:
                 pb.choose_episode(node)
             else:
-                pb.play(node, resume=True)
+                pb.play(node, resume=True, from_start=from_start)
         except Exception as e:
             util.log("playback failed for {}: {!r}".format(node.key, e), xbmc.LOGERROR)
             util.notify("Couldn’t start {}.".format(node.title), icon=xbmcgui.NOTIFICATION_ERROR)
+
+    def _play_route(self, node: Optional[NodeState] = None) -> None:
+        """PLAY ROUTE (node None): from the up-next title, leaving out what is
+        watched. Play route from here: from `node`, everything owned."""
+        pb = self.ctx.playback
+        if pb is None:
+            util.notify("Playback isn’t available in this build.")
+            return
+        st = self.state
+        if node is None:
+            start, skip_watched = logic.next_up(st), True
+            if start is None:
+                owned = [n for n in st.nodes if n.owned]
+                if not owned:
+                    util.notify(bind.PL_NOTHING_OWNED)
+                    return
+                if not xbmcgui.Dialog().yesno("Doomsday", "You’ve watched everything on this route that’s in your "
+                                                          "library. Play it again from the start?",
+                                              nolabel="Close", yeslabel="Play"):
+                    return
+                start, skip_watched = owned[0], False
+        else:
+            if not node.owned:
+                util.notify("{} isn’t in your Jellyfin library yet.".format(node.title))
+                return
+            start, skip_watched = node, False
+        try:
+            with busy():
+                res = pb.play_route(st.nodes, start.key, skip_watched)
+        except Exception as e:
+            util.log("play route failed: {!r}".format(e), xbmc.LOGERROR)
+            util.notify("Couldn’t start the route.", icon=xbmcgui.NOTIFICATION_ERROR)
+            return
+        if res is None:
+            return
+        if not res.started:
+            if res.skipped:
+                xbmcgui.Dialog().ok("Doomsday", "None of these titles can play in Kodi yet.[CR]Let Jellyfin for Kodi "
+                                                "finish syncing your library, then try again.")
+            else:
+                util.notify("Nothing left to play on this route from {}.".format(start.title))
+            return
+        util.notify(res.summary, 6000)
+
+    def _mark(self, node: NodeState, watched: bool) -> None:
+        """Mark watched / unwatched on the server (a series: each episode of its
+        seasons, after a confirm), then refresh the map in place."""
+        app = self.ctx.app
+        uid = app.session.user_id
+        lib = library.LibraryApi(app.client)
+        try:
+            if node.type == "tv":
+                with busy():
+                    eps = app.api.episodes(node.item_id, uid)
+                targets = library.episodes_to_mark(eps, node.seasons, watched)
+                if not targets:
+                    util.notify("{} is already {}.".format(library.series_name(node),
+                                                          "watched" if watched else "unwatched"))
+                    self._spawn(lambda: self.refresh(silent=True), "refresh")
+                    return
+                if not xbmcgui.Dialog().yesno("Doomsday", library.confirm_text(node, len(targets), watched),
+                                              nolabel="Cancel", yeslabel="Mark"):
+                    return
+                item_ids = [str(e["Id"]) for e in targets]
+            else:
+                item_ids = [str(node.item_id)]
+            with busy():
+                failed = lib.set_played_all(item_ids, uid, watched)
+                self.refresh(silent=True)
+        except HttpError as e:
+            util.log("marking {} failed: {}".format(node.key, e), xbmc.LOGWARNING)
+            util.notify(describe_error(e, app.session.borrowed), icon=xbmcgui.NOTIFICATION_ERROR)
+            return
+        util.log("marked {} {} ({} of {} refused)".format(node.key, "watched" if watched else "unwatched",
+                                                          len(failed), len(item_ids)))
+        if node.type == "tv":
+            util.notify(library.done_text(node, watched, len(failed)),
+                        icon=xbmcgui.NOTIFICATION_WARNING if failed else xbmcgui.NOTIFICATION_INFO)
+        elif failed:
+            util.notify("The server didn’t mark {} {}.".format(node.title, "watched" if watched else "unwatched"),
+                        icon=xbmcgui.NOTIFICATION_WARNING)
+        else:
+            util.notify("Marked {} {}.".format(node.title, "watched" if watched else "unwatched"), 2500)
+
+    def _open_in_library(self, node: NodeState) -> None:
+        pb = self.ctx.playback
+        if pb is None:
+            util.notify("Playback isn’t available in this build.")
+            return
+        try:
+            pb.open_in_library(node)
+        except Exception as e:
+            util.log("open in library failed for {}: {!r}".format(node.key, e), xbmc.LOGERROR)
 
     def _focus_on_map(self) -> None:
         node = logic.next_up(self.state) or logic.featured(self.state)
@@ -412,6 +615,19 @@ class HomeWindow(xbmcgui.WindowXML):
             return
         self._close((ROUTE, rid, state, nxt))
 
+    def _finale_node(self) -> Optional[NodeState]:
+        """The finale as a playable title once the server has it in the library (Finale.item_id)."""
+        fin = self.state.finale
+        item_id = getattr(fin, "item_id", None) if fin else None
+        if not item_id:
+            return None
+        try:
+            year = int(str(fin.release_date)[:4])
+        except ValueError:
+            year = 0
+        return NodeState(key="finale", title=fin.title, year=year, type=fin.type or "movie", tmdb=int(fin.tmdb or 0),
+                         status=OWNED, item_id=str(item_id))
+
     def _finale_info(self) -> None:
         fin = self.state.finale
         if not fin:
@@ -420,9 +636,16 @@ class HomeWindow(xbmcgui.WindowXML):
             when = "In theaters " + cdown.format_date(fin.release_date)
             days = cdown.days_until(fin.release_date)
         except ValueError:
-            return
+            when, days = "", 0
         line = "{} {} to go.".format(days, "day" if days == 1 else "days") if days > 0 else "Out now."
-        xbmcgui.Dialog().ok(fin.title, "{}[CR]{}".format(when, line))
+        text = "{}[CR]{}".format(when, line) if when else line
+        node = self._finale_node()
+        if node is not None and self.ctx.playback is not None:
+            text = "{}[CR]It’s in your library.".format(text)
+            if xbmcgui.Dialog().yesno(fin.title, text, nolabel="Close", yeslabel="Play"):
+                self._play(node)
+            return
+        xbmcgui.Dialog().ok(fin.title, text)
 
     # -- refresh -----------------------------------------------------------------------
 
@@ -455,6 +678,8 @@ class HomeWindow(xbmcgui.WindowXML):
             return not p.get(ids.HERO_EMPTY)
         if cid == ids.BTN_ONMAP:
             return p.get(ids.HERO_TAG) in ("upnext", "continue")
+        if cid == ids.BTN_PLAYROUTE:
+            return not p.get(ids.HERO_EMPTY)
         return bool(cid)
 
     def on_playback_stopped(self) -> None:

@@ -194,9 +194,17 @@ def test_hero_upnext_watch_and_episode_bar(pack, layout, manifest, art):
     d["NextUpKey"] = key
     m, st = model(pack, layout, manifest, art, d)
     assert m.props[ids.HERO_EPSTEXT] == "2 of 6 episodes"
-    assert m.progress[ids.HERO_EPS] == 33
+    assert m.progress[ids.HERO_EPS] == 33 and m.props[ids.HERO_EPSFILL] == "1"
     n = bind.stop_of_key(layout, key)
     assert m.props[ids.stop(n, "eps")] == "1" and m.progress[ids.stop_progress(n)] == 33
+    assert m.props[ids.stop(n, "fill")] == "1"
+    # At 0% the bars show their track only (a progress control would draw a dot).
+    for x in d["Nodes"]:
+        if x["Key"] == key:
+            x["Episodes"] = {"Watched": 0, "Owned": 6}
+    m, st = model(pack, layout, manifest, art, d)
+    assert m.props[ids.HERO_EPSTEXT] == "0 of 6 episodes" and m.props[ids.HERO_EPSFILL] == ""
+    assert m.props[ids.stop(n, "fill")] == ""
 
 
 def test_hero_caught_up(pack, layout, manifest, art):
@@ -487,7 +495,12 @@ def test_detail(pack, layout, manifest, art):
     series = next(n for n in st.nodes if n.type == "tv" and n.status == "owned")
     dm = bind.detail(series, st, manifest, art)
     assert dm.props[ids.D_TV] == "1" and dm.props[ids.D_PLAY_LABEL] == "watch"
-    assert dm.props[ids.D_EPSTEXT] == "0 of {} episodes".format(series.episodes.owned) and dm.eps_percent == 0
+    assert dm.props[ids.D_EPSTEXT] == "0 of {} episodes watched".format(series.episodes.owned) and dm.eps_percent == 0
+    # The bar carries the episode text, so the status line doesn't repeat it, and a 0% bar has no fill.
+    assert dm.props[ids.D_STATUSLINE] == "" and dm.props[ids.D_EPSFILL] == ""
+    movie = next(n for n in st.nodes if n.type == "movie" and n.status == "owned")
+    dm = bind.detail(movie, st, manifest, art)
+    assert dm.props[ids.D_STATUSLINE] == "Ready to watch" and dm.props[ids.D_EPSTEXT] == ""
 
 
 def test_every_route_binds(pack, assets, manifest, art):
@@ -496,7 +509,7 @@ def test_every_route_binds(pack, assets, manifest, art):
         st = state_of(route_json(pack, rid))
         m = bind.home(st, lay, manifest, art, now=NOW)
         for s in lay["stops"]:
-            for name in ("", "next", "poster", "road", "eps"):
+            for name in ("", "next", "poster", "road", "eps", "fill"):
                 assert ids.stop(s["i"], name) in m.props
             assert ids.saga_seg(s["i"]) in m.props
             assert m.props[ids.stop(s["i"], "road")], (rid, s["key"])
@@ -514,3 +527,50 @@ def test_bind_imports_without_kodi():
             "bad = [m for m in sys.modules if m.startswith('xbmc')]; assert not bad, bad").format(
         os.path.join(ADDON, "resources", "lib"))
     subprocess.check_call([sys.executable, "-c", code])
+
+
+# -- navigation ------------------------------------------------------------------------------
+
+
+def test_next_stop_is_the_up_next_button(pack, layout, manifest, art):
+    m, st = model(pack, layout, manifest, art)
+    n = bind.stop_of_key(layout, st.next_up_key)
+    assert m.props[ids.NEXT_STOP] == str(ids.stop_button(n))
+    d = next_up_of(set_status(route_json(pack), "watched"))
+    m, _ = model(pack, layout, manifest, art, d)
+    assert m.props[ids.NEXT_STOP] == ""
+
+
+def test_chapter_jumps(layout):
+    chapters = layout["chapters"]
+    last = len(chapters) - 1
+    target = [bind.chapter_target(c["c"], layout) for c in chapters]
+    assert target[0] == (ids.chapter_faces(0) if chapters[0]["debuts"] else ids.chapter_button(0))
+    # From a stop: up to its own chapter's header, down to the next one.
+    c1 = chapters[1]
+    stop = ids.stop_button(c1["offset"] + c1["count"] - 1)
+    assert bind.chapter_jump(stop, layout, -1) == target[1]
+    assert bind.chapter_jump(stop, layout, +1) == target[2]
+    assert bind.chapter_of_stop(c1["offset"], layout) == 1 and bind.chapter_of_stop(10_000, layout) == -1
+    # From a header (its faces or its button): to the previous / next header.
+    assert bind.chapter_jump(ids.chapter_faces(1), layout, -1) == target[0]
+    assert bind.chapter_jump(ids.chapter_button(1), layout, +1) == target[2]
+    assert bind.chapter_jump(target[0], layout, -1) == ids.CONTROLS_ROW
+    # Past the last chapter: the finale when there is one.
+    last_stop = ids.stop_button(chapters[last]["offset"])
+    assert bind.chapter_jump(last_stop, layout, +1, has_finale=True) == ids.FINALE_BTN
+    assert bind.chapter_jump(last_stop, layout, +1, has_finale=False) == 0
+    assert bind.chapter_jump(ids.FINALE_BTN, layout, -1) == target[last]
+    assert bind.chapter_jump(ids.FINALE_BTN, layout, +1) == 0
+    # Hero and controls row: down to the first chapter only.
+    for cid in (ids.BTN_PLAY, ids.CONTROLS_ROW):
+        assert bind.chapter_jump(cid, layout, +1) == target[0]
+        assert bind.chapter_jump(cid, layout, -1) == 0
+    assert bind.chapter_jump(stop, {"chapters": []}, +1) == 0
+
+
+def test_on_map():
+    assert bind.on_map(ids.stop_button(0)) and bind.on_map(ids.chapter_faces(2))
+    assert bind.on_map(ids.chapter_button(0)) and bind.on_map(ids.FINALE_BTN)
+    for cid in (ids.BTN_PLAY, ids.CONTROLS_ROW, ids.BTN_PLAYROUTE, ids.BTN_OPTIONS):
+        assert not bind.on_map(cid)

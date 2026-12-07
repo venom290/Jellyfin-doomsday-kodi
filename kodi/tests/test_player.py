@@ -374,3 +374,222 @@ def test_on_stopped_for_our_playback_only(app, route, jdb, monkeypatch):
     kp.playing = False
     kp.onPlayBackStopped()
     assert pb.on_stopped is None and calls == [1, 1]
+
+
+# -- Play route (F22), from the beginning, open in Kodi's library (F23) ----------------------
+
+from doomsday.playback import queue as rq  # noqa: E402
+
+
+class KodiRpc:
+    """Answers JSON-RPC like Kodi for the library ids it knows (others: Invalid params)."""
+
+    def __init__(self, movies=(), episodes=(), resume=None, details=None):
+        self.movies, self.episodes = set(movies), set(episodes)
+        self.resume = resume or {}
+        self.details = details or {}
+
+    def __call__(self, req):
+        m, p = req["method"], req.get("params") or {}
+        if m == "Playlist.Add":
+            item = p["item"]
+            if ("movieid" in item and item["movieid"] not in self.movies) or \
+                    ("episodeid" in item and item["episodeid"] not in self.episodes):
+                raise RuntimeError("Invalid params")
+        if m in ("VideoLibrary.GetMovieDetails", "VideoLibrary.GetEpisodeDetails"):
+            key, kind = ("movieid", "movie") if "movieid" in p else ("episodeid", "episode")
+            if p[key] not in (self.movies if kind == "movie" else self.episodes):
+                raise RuntimeError("Invalid params")
+            d = dict(self.details.get(p[key], {}), resume={"position": self.resume.get(p[key], 0), "total": 600})
+            return {kind + "details": d}
+        if m == "VideoLibrary.GetTVShowDetails":
+            return {"tvshowdetails": self.details.get(p["tvshowid"], {"title": "Show"})}
+        return "OK"
+
+
+def playlist_calls():
+    return [(r["method"], r["params"]) for r in xbmc.rpc_calls
+            if r["method"].startswith("Playlist.") or r["method"] == "Player.Open"]
+
+
+class Tag:
+    def __init__(self, dbid):
+        self.dbid = dbid
+
+    def getDbId(self):
+        return self.dbid
+
+
+def route_after(route, key, **kw):
+    """Owned nodes after `key` matching kw, in route order."""
+    keys = [n.key for n in route.nodes]
+    return [n for n in route.nodes[keys.index(key) + 1:] if n.owned and all(getattr(n, k) == v for k, v in kw.items())]
+
+
+def test_play_route_queues_library_items_in_route_order(app, route, jdb, monkeypatch):
+    nu = route.node(route.next_up_key)
+    assert nu.type == "movie" and nu.status == "inProgress"
+    movie2 = route_after(route, nu.key, type="movie", status="owned")[0]
+    show = route_after(route, nu.key, type="tv", status="owned")[0]
+    eps = [e for e in rq.node_episodes(app.api.episodes(show.item_id, USER), show.seasons) if not rq.played(e)]
+    jdb(nu.item_id, "movie", 301)
+    jdb(movie2.item_id, "movie", 302)
+    jdb(eps[0]["Id"], "episode", 401)
+    jdb(eps[1]["Id"], "episode", 402)
+    monkeypatch.setattr(xbmc, "rpc_handler", KodiRpc(movies=[301, 302], episodes=[401, 402], resume={301: 40}))
+    pb = Playback(app, lambda: None)
+    res = pb.play_route(route.nodes, nu.key, skip_watched=True)
+
+    order = sorted([(nu, [{"movieid": 301}]), (movie2, [{"movieid": 302}]),
+                    (show, [{"episodeid": 401}, {"episodeid": 402}])],
+                   key=lambda x: [n.key for n in route.nodes].index(x[0].key))
+    expected = [("Playlist.Clear", {"playlistid": 1})]
+    for _, items in order:
+        expected += [("Playlist.Add", {"playlistid": 1, "item": i}) for i in items]
+    expected.append(("Player.Open", {"item": {"playlistid": 1, "position": 0}}))
+    assert playlist_calls() == expected
+    assert [e.item_id for e in res.started][0] == nu.item_id and len(res.started) == 4
+    owned_after = rq.build(route.nodes, nu.key, True, lambda n: app.api.episodes(n.item_id, USER),
+                           lambda e: {"x": 1}, limit=10_000)
+    assert res.skipped == len(owned_after.entries) - 4 and not res.more   # only what Kodi plays counts to the cap
+    assert res.summary.startswith("Playing 3 titles from {}".format(nu.title))
+    assert "skipped, not in the Kodi library yet" in res.summary
+    assert pb.tracker.armed and xbmc.played == []
+
+    # The first item resumes once its picture is up (playlists start from 0), once.
+    kp = pb._player
+    seeks = []
+    monkeypatch.setattr(kp, "getVideoInfoTag", lambda: Tag(301), raising=False)
+    monkeypatch.setattr(kp, "seekTime", seeks.append, raising=False)
+    kp.playing = True
+    kp.onPlayBackStarted()
+    kp.onAVStarted()
+    kp.onAVStarted()
+    assert seeks == [40.0]
+
+
+def test_play_route_seek_only_for_the_first_item(app, route, jdb, monkeypatch):
+    nu = route.node(route.next_up_key)
+    jdb(nu.item_id, "movie", 301)
+    monkeypatch.setattr(xbmc, "rpc_handler", KodiRpc(movies=[301], resume={301: 40}))
+    pb = Playback(app, lambda: None)
+    assert pb.play_route(route.nodes, nu.key, skip_watched=True).started
+    kp = pb._player
+    seeks = []
+    monkeypatch.setattr(kp, "getVideoInfoTag", lambda: Tag(999), raising=False)   # something else plays
+    monkeypatch.setattr(kp, "seekTime", seeks.append, raising=False)
+    kp.playing = True
+    kp.onAVStarted()
+    assert seeks == []
+    # No resume point: no seek pending.
+    monkeypatch.setattr(xbmc, "rpc_handler", KodiRpc(movies=[301]))
+    pb.play_route(route.nodes, nu.key, skip_watched=True)
+    assert pb._seek is None
+
+
+def test_play_route_through_jellyfin_for_kodi(app, route, jdb, monkeypatch):
+    """Unsynced titles and stale ids go through Jellyfin for Kodi's play route; the first resumes."""
+    xbmc.cond_visibility[JF4K] = True
+    nu = route.node(route.next_up_key)
+    jdb(nu.item_id, "movie", 999)              # stale: Kodi refuses it
+    monkeypatch.setattr(xbmc, "rpc_handler", KodiRpc())
+    pb = Playback(app, lambda: None)
+    res = pb.play_route(route.nodes, nu.key, skip_watched=True)
+    adds = [p["item"] for m, p in playlist_calls() if m == "Playlist.Add"]
+    assert adds[0] == {"movieid": 999}
+    assert adds[1] == {"file": jf4k.plugin_url(nu.item_id) + "&timestamp=1500"}   # 25 min from the server
+    assert all("timestamp" not in a["file"] for a in adds[2:])
+    assert len(res.started) == len(adds) - 1 and res.skipped == 0
+    assert len(res.started) <= rq.MAX_ITEMS
+    assert pb._seek is None and playlist_calls()[-1][0] == "Player.Open"
+
+
+def test_play_route_from_here_keeps_watched_titles(app, route, jdb, monkeypatch):
+    watched = route.nodes[0]
+    assert watched.status == "watched" and watched.type == "movie"
+    jdb(watched.item_id, "movie", 300)
+    monkeypatch.setattr(xbmc, "rpc_handler", KodiRpc(movies=[300]))
+    pb = Playback(app, lambda: None)
+    res = pb.play_route(route.nodes, watched.key, skip_watched=False)
+    assert [e.item_id for e in res.started] == [watched.item_id]
+    assert ("Playlist.Add", {"playlistid": 1, "item": {"movieid": 300}}) in playlist_calls()
+    # From up next, the watched title is left out: nothing queued, nothing opened.
+    del xbmc.rpc_calls[:]
+    res = pb.play_route(route.nodes, watched.key, skip_watched=True)
+    assert res.started == [] and res.skipped > 0
+    assert playlist_calls() == []
+
+
+def test_play_route_with_nothing_playable(app, route, jdb):
+    nu = route.node(route.next_up_key)
+    pb = Playback(app, lambda: None)
+    res = pb.play_route(route.nodes, nu.key, skip_watched=True)
+    assert res.started == [] and res.skipped > 0 and res.summary == ""
+    assert playlist_calls() == [] and not pb.tracker.armed
+
+
+def test_play_from_the_beginning(app, route, jdb, monkeypatch):
+    show = first(route, type="tv", status="owned")
+    eps = rq.node_episodes(app.api.episodes(show.item_id, USER), show.seasons)
+    jdb(eps[0]["Id"], "episode", 501)
+    pb = Playback(app, lambda: None)
+    assert pb.play(show, from_start=True)
+    assert opens() == [{"item": {"episodeid": 501}, "options": {"resume": False}}]
+    movie = first(route, type="movie", status="inProgress")
+    jdb(movie.item_id, "movie", 107)
+    assert pb.play(movie, from_start=True)
+    assert opens()[-1] == {"item": {"movieid": 107}, "options": {"resume": False}}
+
+
+def test_open_in_kodi_library(app, route, jdb, monkeypatch):
+    shown = []
+    monkeypatch.setattr(xbmcgui.Dialog, "info", lambda self, li: shown.append(li), raising=False)
+    movie = first(route, type="movie", status="owned")
+    show = first(route, type="tv", status="owned")
+    jdb(movie.item_id, "movie", 301)
+    jdb(show.item_id, "tvshow", 21)
+    details = {301: {"title": "A Movie", "file": "/media/a.mkv", "art": {"poster": "image://p/"}, "year": 2014}}
+    monkeypatch.setattr(xbmc, "rpc_handler", KodiRpc(movies=[301], details=details))
+    pb = Playback(app, lambda: None)
+    assert pb.open_in_library(movie)
+    assert shown[-1].getLabel() == "A Movie" and shown[-1].getPath() == "/media/a.mkv"
+    assert shown[-1].getArt("poster") == "image://p/"
+    req = [r for r in xbmc.rpc_calls if r["method"] == "VideoLibrary.GetMovieDetails"][-1]["params"]
+    assert req["movieid"] == 301 and "plot" in req["properties"] and "cast" in req["properties"]
+    assert pb.open_in_library(show)
+    assert shown[-1].getPath() == "videodb://tvshows/titles/21/"
+    # Not synced, or a stale id: a notification, no dialog.
+    other = first(route, type="movie", status="watched")
+    assert not pb.open_in_library(other)
+    jdb(other.item_id, "movie", 777)
+    assert not pb.open_in_library(other)
+    assert len(shown) == 2 and "library" in xbmcgui.notifications[-1][1]
+    assert player.library_item(other.item_id) == ("movie", 777)
+    assert player.library_item(None) is None
+
+
+def test_info_item_fills_the_tag_on_kodi_20():
+    calls = {}
+
+    class FakeTag:
+        def __getattr__(self, name):
+            return lambda *a: calls.setdefault(name, a)
+
+    class LI(xbmcgui.ListItem):
+        def getVideoInfoTag(self):
+            return FakeTag()
+
+    orig = xbmcgui.ListItem
+    xbmcgui.ListItem = LI
+    try:
+        li = player.info_item("episode", 9, {"title": "Pilot", "plot": "P", "season": 1, "episode": 2,
+                                             "genre": ["Drama"], "rating": 7.5, "votes": 10,
+                                             "resume": {"position": 30, "total": 60}, "file": "/x.mkv",
+                                             "cast": [{"name": "A", "role": "B"}]})
+    finally:
+        xbmcgui.ListItem = orig
+    assert isinstance(li, LI)
+    assert calls["setDbId"] == (9,) and calls["setMediaType"] == ("episode",)
+    assert calls["setTitle"] == ("Pilot",) and calls["setSeason"] == (1,) and calls["setEpisode"] == (2,)
+    assert calls["setGenres"] == (["Drama"],) and calls["setRating"][:2] == (7.5, 10)
+    assert calls["setResumePoint"] == (30.0, 60.0) and calls["setFilenameAndPath"] == ("/x.mkv",)

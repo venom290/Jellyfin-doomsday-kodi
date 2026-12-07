@@ -9,6 +9,11 @@ own play route (plugin://plugin.video.jellyfin/?mode=play&id=...). Without
 Jellyfin for Kodi there is nothing to play with yet: this version does not
 stream by itself.
 
+"Play route" (play_route) fills Kodi's video playlist with the route's
+library items in order (playback/queue.py decides which) and starts it; the
+first item resumes where it was left. open_in_library shows Kodi's own info
+dialog for a title Jellyfin for Kodi synced.
+
 When playback we started stops or ends, `on_stopped` is called (once per
 playback, after a short settle so a queued next item counts as the same
 viewing). It runs on a background thread. Playback we did not start is ignored.
@@ -17,7 +22,7 @@ viewing). It runs on a background thread. Playback we did not start is ignored.
 import os
 import threading
 import time
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import xbmc
 import xbmcgui
@@ -27,10 +32,12 @@ from ..api.http import HttpError
 from ..core.models import MISSING, NodeState
 from ..kodi import util
 from . import jf4k
+from . import queue as rq
 
 if TYPE_CHECKING:  # pragma: no cover
     from ..ui.app import App
 
+VIDEO_PLAYLIST = 1
 SETTLE_S = 2.0    # after a stop, wait this long before reporting it (a queued item may start)
 CHAIN_S = 15.0    # playback starting this soon after ours ended continues ours (playlist, Up Next)
 ARM_S = 120.0     # how long a play request waits for its playback to start
@@ -116,10 +123,10 @@ class _Player(xbmc.Player):
         super().__init__()
         self.owner: Optional["Playback"] = owner
 
-    def _start(self) -> None:
+    def _start(self, av: bool = False) -> None:
         o = self.owner
         if o is not None:
-            o._on_start(self.isPlaying())
+            o._on_start(self.isPlaying(), av)
 
     def _stop(self, ended: bool) -> None:
         o = self.owner
@@ -130,7 +137,7 @@ class _Player(xbmc.Player):
         self._start()
 
     def onAVStarted(self) -> None:
-        self._start()
+        self._start(av=True)
 
     def onPlayBackStopped(self) -> None:
         self._stop(False)
@@ -142,20 +149,133 @@ class _Player(xbmc.Player):
         self._stop(False)
 
 
-def episode_list(episodes: List[Dict[str, Any]], seasons: Optional[List[int]]) -> List[Dict[str, Any]]:
-    """The node's episodes in order: same filter as api.doomsday.next_episode
-    (the node's seasons; without seasons, everything but specials)."""
-    def season(e):
-        return int(e.get("ParentIndexNumber") or 0)
-
-    eps = [e for e in episodes if (season(e) in seasons if seasons else season(e) > 0)]
-    eps.sort(key=lambda e: (season(e), int(e.get("IndexNumber") or 0)))
-    return eps
+# The node's episodes in order (same filter as api.doomsday.next_episode: the
+# node's seasons; without seasons, everything but specials), and their labels.
+episode_list = rq.node_episodes
+episode_label = rq.episode_label
 
 
-def episode_label(e: Dict[str, Any]) -> str:
-    return "S{}E{} · {}".format(e.get("ParentIndexNumber") or 0, e.get("IndexNumber") or 0,
-                                e.get("Name") or "Episode")
+def library_item(item_id: Optional[str]) -> Optional[Tuple[str, int]]:
+    """(media_type, kodi id) of a Jellyfin item Jellyfin for Kodi synced into
+    Kodi's library (movie, tvshow or episode), else None. Read-only lookup."""
+    if not item_id:
+        return None
+    found = jf4k.lookup(util.translate("special://database/jellyfin.db"), item_id)
+    if found and found[0] in LIBRARY_DETAILS:
+        return found
+    return None
+
+
+# media type -> (JSON-RPC method, id parameter, result key, properties)
+LIBRARY_DETAILS = {
+    "movie": ("VideoLibrary.GetMovieDetails", "movieid", "moviedetails",
+              ["title", "plot", "tagline", "year", "genre", "director", "writer", "studio", "mpaa", "runtime",
+               "rating", "votes", "userrating", "cast", "art", "file", "premiered", "playcount", "resume",
+               "uniqueid", "trailer", "country", "originaltitle", "dateadded", "lastplayed", "tag"]),
+    "tvshow": ("VideoLibrary.GetTVShowDetails", "tvshowid", "tvshowdetails",
+               ["title", "plot", "year", "genre", "studio", "mpaa", "rating", "votes", "userrating", "cast",
+                "art", "file", "premiered", "playcount", "uniqueid", "episode", "watchedepisodes", "season",
+                "originaltitle", "dateadded", "lastplayed", "tag"]),
+    "episode": ("VideoLibrary.GetEpisodeDetails", "episodeid", "episodedetails",
+                ["title", "plot", "showtitle", "season", "episode", "firstaired", "runtime", "director",
+                 "writer", "rating", "votes", "userrating", "cast", "art", "file", "playcount", "resume",
+                 "uniqueid", "tvshowid", "dateadded", "lastplayed"]),
+}
+
+
+def info_item(media_type: str, kodi_id: int, d: Dict[str, Any]) -> xbmcgui.ListItem:
+    """A ListItem carrying a library item's details, for Dialog().info().
+    Kodi's info dialog shows what the item carries (it does not reload it from
+    the database), so everything it displays is copied over."""
+    path = d.get("file") or ""
+    if media_type == "tvshow":
+        path = "videodb://tvshows/titles/{}/".format(kodi_id)
+    li = xbmcgui.ListItem(label=d.get("title") or d.get("label") or "", path=path, offscreen=True)
+    art = {k: v for k, v in (d.get("art") or {}).items() if isinstance(v, str)}
+    if art:
+        li.setArt(art)
+    cast = d.get("cast") or []
+    tag = li.getVideoInfoTag() if hasattr(li, "getVideoInfoTag") else None
+    if tag is None or not hasattr(tag, "setDbId"):  # Kodi 19
+        info = {"dbid": kodi_id, "mediatype": media_type, "title": d.get("title") or "", "plot": d.get("plot") or "",
+                "year": d.get("year") or 0, "genre": d.get("genre") or [], "studio": d.get("studio") or [],
+                "rating": d.get("rating") or 0.0, "playcount": d.get("playcount") or 0}
+        for k in ("tagline", "mpaa", "premiered", "trailer", "originaltitle", "showtitle", "season", "episode",
+                  "director", "writer", "country", "votes"):
+            if d.get(k) not in (None, "", []):
+                info[k] = d[k]
+        if d.get("runtime"):
+            info["duration"] = d["runtime"]
+        li.setInfo("video", info)
+        li.setCast([{"name": c.get("name", ""), "role": c.get("role", ""), "thumbnail": c.get("thumbnail", "")}
+                    for c in cast])
+        if media_type == "tvshow" and hasattr(li, "setIsFolder"):
+            li.setIsFolder(True)
+        return li
+
+    def call(name, *args):
+        fn = getattr(tag, name, None)
+        if fn is None:
+            return
+        try:
+            fn(*args)
+        except (TypeError, ValueError, RuntimeError) as e:
+            util.debug("InfoTagVideo.{}: {!r}".format(name, e))
+
+    call("setDbId", int(kodi_id))
+    call("setMediaType", media_type)
+    for key, setter in (("title", "setTitle"), ("plot", "setPlot"), ("tagline", "setTagLine"),
+                        ("originaltitle", "setOriginalTitle"), ("mpaa", "setMpaa"), ("premiered", "setPremiered"),
+                        ("firstaired", "setFirstAired"), ("trailer", "setTrailer"), ("showtitle", "setTvShowTitle"),
+                        ("dateadded", "setDateAdded"), ("lastplayed", "setLastPlayed")):
+        if d.get(key):
+            call(setter, str(d[key]))
+    for key, setter in (("year", "setYear"), ("season", "setSeason"), ("episode", "setEpisode"),
+                        ("playcount", "setPlaycount"), ("userrating", "setUserRating"), ("runtime", "setDuration")):
+        if media_type == "tvshow" and key in ("season", "episode"):
+            continue  # counts for a show, not its position
+        if isinstance(d.get(key), int):
+            call(setter, d[key])
+    for key, setter in (("genre", "setGenres"), ("director", "setDirectors"), ("writer", "setWriters"),
+                        ("studio", "setStudios"), ("country", "setCountries"), ("tag", "setTags")):
+        if d.get(key):
+            call(setter, [str(x) for x in d[key]])
+    if d.get("rating"):
+        call("setRating", float(d["rating"]), int(d.get("votes") or 0), "default", True)
+    uniq = {k: str(v) for k, v in (d.get("uniqueid") or {}).items() if v}
+    if uniq:
+        call("setUniqueIDs", uniq, "tmdb" if "tmdb" in uniq else next(iter(uniq)))
+    res = d.get("resume") or {}
+    if res.get("position"):
+        call("setResumePoint", float(res["position"]), float(res.get("total") or 0))
+    if path and media_type != "tvshow":
+        call("setFilenameAndPath", path)
+    if cast and hasattr(xbmc, "Actor"):
+        actors = []
+        for i, c in enumerate(cast):
+            try:
+                actors.append(xbmc.Actor(c.get("name", ""), c.get("role", ""), int(c.get("order", i)),
+                                         c.get("thumbnail", "")))
+            except (TypeError, RuntimeError):
+                pass
+        call("setCast", actors)
+    if media_type == "tvshow" and hasattr(li, "setIsFolder"):
+        li.setIsFolder(True)
+    return li
+
+
+class RouteResult:
+    """What play_route queued: `started` (entries in the playlist, in order),
+    `skipped` (count of videos Kodi can't play), `more` (stopped at the cap)."""
+
+    def __init__(self, started: List[rq.Entry], skipped: int, more: bool):
+        self.started = started
+        self.skipped = skipped
+        self.more = more
+
+    @property
+    def summary(self) -> str:
+        return rq.summary(self.started, self.skipped, self.more)
 
 
 def _played(e: Dict[str, Any]) -> bool:
@@ -180,17 +300,25 @@ class Playback:
         self._timers: List[threading.Timer] = []
         self._lock = threading.Lock()
         self._player: Optional[_Player] = _Player(self)
+        self._seek: Optional[Tuple[float, int, float]] = None   # (until, kodi id, seconds) for the queue's first item
 
     # -- public ----------------------------------------------------------------
 
-    def play(self, node: NodeState, resume: bool = True) -> bool:
-        """Play the node (next episode for a series). False if nothing started."""
+    def play(self, node: NodeState, resume: bool = True, from_start: bool = False) -> bool:
+        """Play the node (next episode for a series). from_start: from the
+        beginning, without resuming (a series: its first episode). False if
+        nothing started."""
         if not self._playable(node):
             return False
+        if from_start:
+            resume = False
         try:
             if node.type == "tv":
                 eps = self.app.api.episodes(node.item_id, self.app.session.user_id)
                 ep = next_episode(eps, node.seasons)
+                if from_start:
+                    ordered = episode_list(eps, node.seasons)
+                    ep = ordered[0] if ordered else None
                 if not ep or not ep.get("Id"):
                     self._no_episodes(node)
                     return False
@@ -245,6 +373,121 @@ class Playback:
             self._server_problem(node, err)
             return False
 
+    def play_route(self, nodes: Sequence[NodeState], start_key: str, skip_watched: bool) -> Optional[RouteResult]:
+        """Fill Kodi's video playlist from `start_key` on (playback/queue.py
+        rules) and start it. Library items go in as {"movieid"}/{"episodeid"};
+        titles Jellyfin for Kodi hasn't synced go through its play route when
+        it is installed, and are skipped otherwise. The first item resumes.
+        Returns what was queued (started is empty when nothing could be), or
+        None after a problem was already reported. Blocking: run inside busy()."""
+        player = self._player
+        if player is None:
+            return None
+        jf_installed = util.has_addon(jf4k.JF4K_ID)
+        user_id = self.app.session.user_id
+        listed: Dict[str, List[Dict[str, Any]]] = {}
+
+        def episodes_of(node: NodeState) -> List[Dict[str, Any]]:
+            sid = str(node.item_id)
+            if sid not in listed:
+                try:
+                    listed[sid] = self.app.api.episodes(sid, user_id)
+                except HttpError as e:
+                    if e.status == 0:
+                        raise
+                    util.log("episodes of {} failed: {}".format(node.title, e), xbmc.LOGWARNING)
+                    listed[sid] = []
+            return listed[sid]
+
+        def resolve(entry: rq.Entry) -> Optional[Dict[str, Any]]:
+            found = library_item(entry.item_id)
+            target = jf4k.player_item(found[0], found[1]) if found else None
+            if target:
+                return target
+            if jf_installed:
+                return {"file": jf4k.plugin_url(entry.item_id)}
+            return None
+
+        try:
+            q = rq.build(nodes, start_key, skip_watched, episodes_of, resolve)
+        except HttpError as e:
+            util.log("play route: {}".format(e), xbmc.LOGWARNING)
+            util.notify("Can't reach your Jellyfin server.", icon=xbmcgui.NOTIFICATION_WARNING)
+            return None
+        if not q.entries:
+            return RouteResult([], len(q.skipped), False)
+        try:
+            util.jsonrpc("Playlist.Clear", {"playlistid": VIDEO_PLAYLIST})
+        except Exception as e:  # noqa: BLE001 - JSON-RPC error
+            util.log("Playlist.Clear failed: {}".format(e), xbmc.LOGERROR)
+            return RouteResult([], len(q.entries) + len(q.skipped), False)
+        started: List[rq.Entry] = []
+        first_item: Optional[Dict[str, Any]] = None
+        failed = 0
+        for entry, item in zip(q.entries, q.items):
+            tries = [item]
+            if "file" not in item and jf_installed:
+                tries.append({"file": jf4k.plugin_url(entry.item_id)})   # a stale map: Jellyfin for Kodi plays it
+            for candidate in tries:
+                if "file" in candidate and first_item is None:
+                    # The first item resumes: a plugin item through Jellyfin for
+                    # Kodi's timestamp (a library item seeks once it plays, below).
+                    start = self._resume_point(entry.item_id, entry.episode) or 0.0
+                    candidate = dict(candidate, file=candidate["file"] + "&timestamp={}".format(int(start)))
+                try:
+                    util.jsonrpc("Playlist.Add", {"playlistid": VIDEO_PLAYLIST, "item": candidate})
+                except Exception as e:  # noqa: BLE001 - Kodi doesn't know that library id (stale map)
+                    util.log("Playlist.Add {} ({}) failed: {}".format(candidate, entry.label, e), xbmc.LOGWARNING)
+                    continue
+                started.append(entry)
+                if first_item is None:
+                    first_item = candidate
+                break
+            else:
+                failed += 1
+        util.log("route queue from {}: {} added, {} not playable, {} refused by Kodi{}".format(
+            start_key, len(started), len(q.skipped), failed, " (capped)" if q.more else ""))
+        util.debug("route queue: " + ", ".join(e.label for e in started))
+        result = RouteResult(started, len(q.skipped) + failed, q.more)
+        if not started:
+            return result
+        self._seek = None
+        if first_item is not None and "file" not in first_item:
+            kind = "movie" if "movieid" in first_item else "episode"
+            kodi_id = int(first_item.get("movieid") or first_item.get("episodeid"))
+            pos = self._library_resume(kind, kodi_id)
+            if pos > 0:
+                self._seek = (time.monotonic() + ARM_S, kodi_id, pos)
+        self.tracker.arm(player.isPlaying())
+        try:
+            util.jsonrpc("Player.Open", {"item": {"playlistid": VIDEO_PLAYLIST, "position": 0}})
+        except Exception as e:  # noqa: BLE001
+            self.tracker.disarm()
+            self._seek = None
+            util.log("Player.Open playlist failed: {}".format(e), xbmc.LOGERROR)
+            return RouteResult([], result.skipped + len(started), False)
+        return result
+
+    def open_in_library(self, node: NodeState) -> bool:
+        """Kodi's own info dialog for the title Jellyfin for Kodi synced: the
+        movie, or the TV show of a series node (its Browse button opens the
+        seasons). False if it isn't in Kodi's library."""
+        found = library_item(node.item_id) if node.owned else None
+        if not found:
+            util.notify("{} isn't in Kodi's library yet.".format(node.title))
+            return False
+        media_type, kodi_id = found
+        method, key, result_key, props = LIBRARY_DETAILS[media_type]
+        try:
+            d = (util.jsonrpc(method, {key: kodi_id, "properties": props}) or {}).get(result_key) or {}
+        except Exception as e:  # noqa: BLE001 - JSON-RPC error: a stale map
+            util.log("{} {} failed: {}".format(method, kodi_id, e), xbmc.LOGWARNING)
+            util.notify("Kodi's library doesn't have {} any more. Let Jellyfin for Kodi sync.".format(node.title))
+            return False
+        util.log("opening {} {} ({}) in Kodi's library".format(media_type, kodi_id, node.title))
+        xbmcgui.Dialog().info(info_item(media_type, kodi_id, d))
+        return True
+
     def stop_listening(self) -> None:
         """Stop reporting playback (call when the window closes)."""
         with self._lock:
@@ -270,6 +513,7 @@ class Playback:
         player = self._player
         if player is None:
             return False
+        self._seek = None  # a single title resumes by itself
         jf4k_installed = util.has_addon(jf4k.JF4K_ID)
         found = jf4k.lookup(util.translate("special://database/jellyfin.db"), item_id)
         target = jf4k.player_item(found[0], found[1]) if found else None
@@ -314,6 +558,16 @@ class Playback:
             return None
         return _position_s(item if isinstance(item, dict) else None)
 
+    def _library_resume(self, media_type: str, kodi_id: int) -> float:
+        """Kodi's resume point for a library item (what Player.Open resumes from), 0 if none."""
+        method, key, result_key, _ = LIBRARY_DETAILS[media_type]
+        try:
+            d = (util.jsonrpc(method, {key: kodi_id, "properties": ["resume"]}) or {}).get(result_key) or {}
+            return max(0.0, float((d.get("resume") or {}).get("position") or 0))
+        except Exception as e:  # noqa: BLE001
+            util.debug("resume point of {} {}: {}".format(media_type, kodi_id, e))
+            return 0.0
+
     def _no_episodes(self, node: NodeState) -> None:
         seasons = " season " + ", ".join(str(s) for s in node.seasons) if node.seasons else ""
         util.notify("No episodes of {}{} are in your library.".format(node.title, seasons))
@@ -328,11 +582,32 @@ class Playback:
 
     # -- callbacks (Kodi's callback thread) ----------------------------------------
 
-    def _on_start(self, playing_now: bool) -> None:
+    def _on_start(self, playing_now: bool, av: bool = False) -> None:
         if not playing_now and not self.tracker.armed and not self.tracker.ours:
             return
         if self.tracker.started():
             util.debug("our playback started")
+            if av:
+                self._seek_first()
+
+    def _seek_first(self) -> None:
+        """Resume the route queue's first item once its picture is up (once)."""
+        pending, self._seek = self._seek, None
+        player = self._player
+        if pending is None or player is None:
+            return
+        until, kodi_id, seconds = pending
+        if time.monotonic() > until:
+            return
+        try:
+            playing = player.getVideoInfoTag().getDbId()
+        except (RuntimeError, AttributeError, TypeError):
+            playing = -1
+        if playing != kodi_id:
+            util.log("not resuming: library item {} is playing, not {}".format(playing, kodi_id))
+            return
+        util.log("resuming the first item of the queue at {:.0f} s".format(seconds))
+        player.seekTime(seconds)
 
     def _on_stop(self, ended: bool, playing_now: bool) -> None:
         gen = self.tracker.stopped(ended, playing_now)

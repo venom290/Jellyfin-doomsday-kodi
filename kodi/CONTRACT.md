@@ -50,7 +50,8 @@ the owner's skin is not Estuary.
 - `ui/white.png` 8×8 white (tint for solid fills). `ui/play.png` 32×32 play
   triangle (primary buttons), `ui/pill.png` 40×40 (`border="20"`, status pill),
   `ui/sheet_border.png` (`border="24"`), `ui/mask_detail.png` 1400×420 (detail
-  backdrop diffuse: rounded top corners, fades out downwards).
+  backdrop diffuse: rounded top corners, fades out downwards; stretched to the
+  sheet's width).
 - Tiles (150×225): `ui/mask_tile.png` (poster `diffuse` mask), `ui/card.png`,
   `ui/shadow_tile.png` (230×305, place at tile −40,−40), `ui/frame_missing.png`
   (dashed 14%), `ui/frame_owned.png` (40%), `ui/frame_watched.png` (white 4px),
@@ -78,7 +79,8 @@ the owner's skin is not Estuary.
   height starts `cap_top` px below the image top. Keys: wordmark, tag_upnext,
   tag_continue, tag_caughtup, btn_watch, btn_resume, btn_again, btn_details,
   btn_onmap, btn_save, btn_update, btn_saving, btn_options, btn_close,
-  btn_episodes, btn_retry, btn_signin, final_stop, road_ends, introducing,
+  btn_episodes, btn_retry, btn_signin, btn_playroute ("PLAY ROUTE"),
+  btn_routehere ("PLAY ROUTE FROM HERE"), final_stop, road_ends, introducing,
   cd_days, cd_hours, cd_minutes, cd_seconds, out_now, ribbon_upnext,
   ribbon_continue, met_label, loading, went_wrong, st_missing, st_owned,
   st_inProgress, st_watched, f_owned, f_watched, f_sq (red, untinted),
@@ -138,6 +140,11 @@ stop_group(n) for each of its stops, then FINALE 9000 (if any).
 
 Focus order (down): hero buttons → controls row → chapter 0 faces (or its
 button) → stops of chapter 0 → chapter 1 … → finale button. Up reverses.
+Exception: Down from the controls row goes straight to the up-next stop. Every
+member of CONTROLS_ROW has two conditional `<ondown>`s: the next control in
+page order when `dd.nextstop` is empty, else
+`SetFocus($INFO[Window.Property(dd.nextstop)])` (`dd.nextstop` = the up-next
+stop's stop_button id). Verified in desktop Kodi 20.5.
 Default focus: BTN_PLAY if visible, else BTN_DETAILS, else the first tab.
 The window's `defaultcontrol` is HERO_BUTTONS (first visible hero button), but
 visibility is evaluated before Python sets any property, so Python sets the
@@ -162,7 +169,9 @@ label. The eyebrow and tag slide down by the empty space above the featured
 title's text (the generator measures every `hero_title` image), so the tag
 always sits just above the title. Meta `hero.meta` at 546. Episode bar (y 600):
 HERO_EPS progress 270×6 + `hero.eps` text; when `hero.eps` is empty the whole
-column slides down 36 px instead. Buttons at y 636, h 76:
+column slides down 36 px instead. The progress control only shows when
+`hero.epsfill` = 1 (above 0%); at 0% a plain track image of the same size and
+colour stands in (a progress control draws a dot of fill even at 0). Buttons at y 636, h 76:
 BTN_PLAY (red fill; label watch/resume per `hero.play`, hidden when empty),
 BTN_DETAILS, BTN_ONMAP (secondary: ink 60% + line border; focused: white fill,
 ink label). BTN_ONMAP shows when `hero.tag` is upnext or continue. Stats,
@@ -189,8 +198,10 @@ CONTROLS_ROW horizontal grouplist at (96, 24) h 80: one tab per pack route
 (TAB_BASE + i, i = position in `manifest.routes`, which is pack order; text
 `tab` + `tab_count`; dim, fg when it is this window's route, with a 3px red
 underline on the active route; focused: white fill, ink text like the other
-TV buttons), then a spacer that right-aligns BTN_PLAYLIST (secondary button;
-label by `pl.state`: save / update / saving) and BTN_OPTIONS (label MORE). A
+TV buttons), then a spacer that right-aligns BTN_PLAYROUTE (142, secondary
+button, `btn_playroute`; hidden when `hero.empty` = 1, a blank image of its
+width keeps the others in place), BTN_PLAYLIST (secondary button; label by
+`pl.state`: save / update / saving) and BTN_OPTIONS (label MORE). A
 1px line under the row; `pl.note` under it, right-aligned (font12, muted).
 
 ### Chapter header c (content 800; panel at 96,20 1728×760; a chapter without debuts is 440 tall)
@@ -204,7 +215,8 @@ at (156, 96); `ch_<slug>` title (fg) below; facts at y 312: the route's
 (`ListItem.Art(thumb)`, mask_circle; dimmed `FF6E6E6E` when unmet, `FF464646`
 when locked), initials label under it, ring (red if met, line otherwise), name
 image `ListItem.Art(name)` (fg if met, muted if unmet, dim if locked; label
-fallback), debut title `ListItem.Label2` (font12, dim). Focused item (list
+fallback), debut title `ListItem.Label2` (font12, dim) on one fixed row below
+the room for a two-line name, so the row lines up. Focused item (list
 focused): zoom 108 + white ring. If the
 chapter has no debuts, chapter_button(c) (invisible, panel-sized, white
 border when focused) is the focus target instead.
@@ -216,7 +228,9 @@ clockwise: even stops lean anticlockwise, odd clockwise, as upstream), zoom 112
 when `s<n>.next`, zoom 106 when the stop button has focus. Inside: shadow, card,
 poster `s<n>.poster` (inset 2px, mask_tile; for missing: colordiffuse FF707070
 + dots + lock),
-shade (owned), episode bar (stop_progress(n), visible when `s<n>.eps`),
+shade (owned), episode bar (stop_progress(n), visible when `s<n>.eps` and
+`s<n>.fill` = 1; when `s<n>.eps` = 1 and `s<n>.fill` is empty, a 0% track
+image instead),
 frame by status (missing / owned / watched / red when inprogress or next;
 focus frame when focused), seal when watched, ribbon above the tile when next
 (red bar 150×28 with ribbon_continue when inprogress, else ribbon_upnext;
@@ -243,19 +257,29 @@ FINALE_BTN covers the panel (doom 30% border; focused: doom 4px border).
 
 ## Detail dialog: `script-doomsday-detail.xml` (WindowXMLDialog)
 
-Scrim; sheet 1400×820 centred (`ui/sheet.png`, ink-2; border line-strong,
-doom when watched); `d.backdrop` across the sheet top 1400×420 (dimmed,
-`ui/mask_detail.png` fades it into ink-2); poster `d.poster` 300×450 at the
-left (missing: dimmed + dots + lock); right column: status pill (`d.status`
-word: watched doom, inprogress amber, owned/missing muted; when `d.next`: red
-"CONTINUE WATCHING" / "UP NEXT"), title image `d.title` (the 960×230 hero
-title at 80%) or label, meta `d.meta`, `d.statusline` (font13), episode bar
-(D_EPS + `d.eps`, amber; the buttons move down when it shows), buttons in
-D_BUTTONS (200): D_PLAY (label by `d.play`, hidden when empty), D_EPISODES
-(when `d.tv`), D_CLOSE; D_FACES list (chapter face layout without the debut
-title, 224 high) when `d.intro`. Default focus: D_BUTTONS (its first visible
-button). Setting the properties before `doModal()` lets that default land on
-D_PLAY without a focus change after the dialog opens.
+Scrim; sheet 1680×820 at (120, 130) (`ui/sheet.png`, ink-2; border
+line-strong, doom when watched); `d.backdrop` across the sheet top 1680×420
+(dimmed, `ui/mask_detail.png` stretched, fades it into ink-2); poster
+`d.poster` 300×450 at the left (missing: dimmed + dots + lock); right column
+(x 410, 1210 wide): status pill (`d.status` word: watched doom, inprogress
+amber, owned/missing muted; when `d.next`: red "CONTINUE WATCHING" / "UP
+NEXT"), title image `d.title` (the 960×230 hero title at 80%) or label, meta
+`d.meta`, then one row that holds either `d.statusline` (font13) or, for a
+series, the episode bar: D_EPS 360×6 (amber, only when `d.epsfill` = 1; a 0%
+track image otherwise) with `d.eps` beside it ("2 of 6 episodes watched").
+`d.statusline` is empty whenever `d.eps` is set, so the text is never shown
+twice. Buttons in D_BUTTONS (200) at a fixed y: D_PLAY (label by `d.play`,
+hidden when empty), D_EPISODES (when `d.tv`), D_PLAYROUTE (204,
+`btn_routehere`, owned only), D_MORE (206, `btn_options` "MORE", owned only),
+D_CLOSE; left/right in that order, hidden ones skipped. The generator asserts
+the widest row (WATCH AGAIN + EPISODES + PLAY ROUTE FROM HERE + MORE + CLOSE)
+fits the column. D_FACES list (chapter face layout without the debut title,
+224 high) when `d.intro`. Default focus: D_BUTTONS (its first visible button).
+Setting the properties before `doModal()` lets that default land on D_PLAY
+without a focus change after the dialog opens. `detail.show()` returns the
+chosen action id (ui/actions.py: `play`, `episodes`, `route`, or anything from
+MORE's list), or None for Close/Back. MORE (and the context-menu key in the
+dialog) opens the title's action list over the sheet.
 
 ## Runtime behaviour (Python)
 
@@ -265,11 +289,67 @@ D_PLAY without a focus change after the dialog opens.
   stop (texture memory on the SHIELD); everything else is "".
 - Clicks: BTN_PLAY plays the featured title; BTN_DETAILS / stop buttons /
   face items open the detail dialog; BTN_ONMAP focuses the up-next stop; tabs
-  switch route (close this window, open the other route's XML); BTN_PLAYLIST
-  saves the route as a Jellyfin playlist; BTN_OPTIONS and the context-menu key
-  open the options menu (refresh, missing titles, connection check, check for
-  a new build, sign out). Back closes Doomsday.
+  switch route (close this window, open the other route's XML); BTN_PLAYROUTE
+  plays the route (below); BTN_PLAYLIST saves the route as a Jellyfin
+  playlist; BTN_OPTIONS opens the options menu (refresh, missing titles,
+  connection check, check for a new build, sign out).
+- Title action list (context-menu key on a stop, a face or the hero buttons;
+  MORE in the detail dialog), in this order,
+  each only when it applies (ui/actions.py): Resume / Play / Watch again; Play
+  from the beginning (in progress); Choose episode (series); Play route from
+  here; Mark watched (not watched); Mark unwatched (watched or in progress);
+  Open in Kodi library (Jellyfin for Kodi synced it); Details (not in the
+  detail dialog); More options… (the options menu). Playing needs an owned
+  title; a missing one gets Details and More options… only. The context-menu
+  key anywhere else opens the options menu.
+- Play route (F22): Kodi's video playlist (id 1) is cleared and filled with
+  `Playlist.Add {"movieid"}` / `{"episodeid"}` for titles in Kodi's library
+  (jellyfin.db), in route order, then `Player.Open {"item": {"playlistid": 1,
+  "position": 0}}`. From BTN_PLAYROUTE: from the up-next title, leaving out
+  watched titles and episodes (caught up: asks to play the route again from
+  its first owned title). "Play route from here": from that title, watched or
+  not; a series there starts at its next episode, later series at their first.
+  A series adds the episodes of its own seasons. Titles Kodi doesn't have (or
+  refuses: a stale map) go through Jellyfin for Kodi's play URL when it is
+  installed, else are skipped and counted. At most 50 videos. The first item
+  resumes: a library item seeks to Kodi's resume point once its picture is up
+  (playlists start at 0), a plugin item gets `&timestamp=`. Notification:
+  "Playing 12 titles from Guardians of the Galaxy" (+ "· N skipped, not in the
+  Kodi library yet").
+- Mark watched / unwatched (F24): `POST` / `DELETE
+  /UserPlayedItems/{itemId}?userId=` on the Jellyfin server only (never Kodi's
+  or Jellyfin for Kodi's files). A movie is one call; a series marks each
+  episode of its seasons that changes, after a confirm ("Mark 6 episodes of
+  WandaVision season 1 watched?"). Then the route is fetched again and the
+  diff applied (focus stays).
+- Open in Kodi library (F23): `VideoLibrary.Get{Movie,TVShow,Episode}Details`
+  for the mapped id, then `xbmcgui.Dialog().info(ListItem)` with the details
+  copied onto the item (InfoTagVideo on Kodi 20+, setInfo on 19). A series
+  opens its TV show (videodb://tvshows/titles/<id>/: the dialog's Browse
+  button lists its seasons).
+- The finale's button offers Play when the server sends the finale's item id
+  (`state.finale.item_id`); otherwise it shows its info.
 - A countdown thread updates `cd.*` once a second (skips work while video is
   playing) and stops with the window.
 - After playback stops, the route is fetched again (after 3 s and 10 s) and the
   diff applied.
+
+### Remote keys (home window)
+
+| Key (Kodi action) | Where | Does |
+|---|---|---|
+| Select | anywhere | the focused control's click |
+| Back (`back`, `previousmenu`) | chapter header, stop, finale | focus this route's tab (the controls row) |
+| Back | hero, controls row | close Doomsday |
+| Down | controls row | the up-next stop (`dd.nextstop`), else chapter 0 |
+| Context menu (`contextmenu`) | stop, face, hero button | the title's action list |
+| Context menu | anywhere else (tabs, MORE, finale) | the options menu |
+| Info (`info`) | stop, face, hero, finale | the detail dialog (finale: its info) |
+| Play / Pause / Play-Pause (`play`, `pause`, `playpause`) | stop, face, hero, finale with an item | play that title (resume) |
+| Page Up / Channel Up / Rewind (`pageup`, `channelup`, `rewind`) | map | from a stop: its chapter header; from a header: the previous header (from chapter 0: the controls row); from the finale: the last header |
+| Page Down / Channel Down / Fast forward (`pagedown`, `channeldown`, `fastforward`) | hero, controls, map | the next chapter header (past the last: the finale) |
+| Left / Right | stop, chapter button | previous / next chapter header (the road has no sideways neighbours) |
+
+Play, Fast forward and Rewind are left to Kodi while a video plays
+(`Player.HasVideo`). In the detail dialog: Select on its buttons, Context menu
+= MORE, Back closes.

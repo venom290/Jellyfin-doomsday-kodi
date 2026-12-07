@@ -392,7 +392,8 @@ class Builder:
         for k, t in (("watch", "WATCH"), ("resume", "RESUME"), ("again", "WATCH AGAIN"), ("details", "DETAILS"),
                      ("onmap", "FIND ON MAP"), ("save", "SAVE AS PLAYLIST"), ("update", "UPDATE PLAYLIST"),
                      ("saving", "SAVING…"), ("options", "MORE"), ("close", "CLOSE"), ("episodes", "EPISODES"),
-                     ("retry", "TRY AGAIN"), ("signin", "SIGN IN")):
+                     ("retry", "TRY AGAIN"), ("signin", "SIGN IN"), ("playroute", "PLAY ROUTE"),
+                     ("routehere", "PLAY ROUTE FROM HERE")):
             w("btn_" + k, t, "btn")
         w("final_stop", "THE FINAL STOP", "kicker")
         w("road_ends", "THE ROAD ENDS HERE", "kicker")
