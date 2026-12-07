@@ -34,10 +34,10 @@ This is early development. Builds are published often for testing on the SHIELD.
 | Part | State |
 |---|---|
 | Install and auto-update from the Kodi repository | Working |
+| Map screen: hero, countdown, saga bar, routes, chapters with character debuts, road, finale | Ready to test on the SHIELD |
+| Details, playback through the Kodi library (with resume), episode picker, saving a route as a playlist | Ready to test on the SHIELD |
+| Jellyfin for Kodi sign-in reuse; Doomsday's own Quick Connect or password sign-in | Ready to test on the SHIELD |
 | Connection check (Jellyfin for Kodi, server, plugin, library mapping) | Working |
-| Map screen: hero, countdown, routes, chapters, road, finale | In progress |
-| Details, playback through the Kodi library, playlists | In progress |
-| Doomsday's own sign-in (Quick Connect or password) | In progress |
 
 The full design is in [docs/kodi/PORTING_PLAN.md](docs/kodi/PORTING_PLAN.md).
 
