@@ -28,6 +28,7 @@ from PIL import Image, ImageDraw, ImageFilter
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 ADDON = os.path.join(ROOT, "kodi", "script.doomsday")
+LISTS_ADDON = os.path.join(ROOT, "kodi", "plugin.video.doomsday")  # Doomsday Lists
 RES = os.path.join(ADDON, "resources")
 MEDIA = os.path.join(RES, "skins", "Default", "media")
 LAYOUT = os.path.join(RES, "layout")
@@ -672,6 +673,17 @@ class Builder:
         r = T.render(["DOOMSDAY"], 200, 800, 0.08)
         fan.alpha_composite(r.image, (120, 760))
         fan.convert("RGB").save(os.path.join(ADDON, "fanart.jpg"), quality=88)
+        # Doomsday Lists: the same icon with LISTS under the wordmark, and the same fanart.
+        if os.path.isdir(LISTS_ADDON):
+            lst = road_art(512, 512, 120, 200, 1.4)
+            lst = Image.alpha_composite(lst, shade)
+            r = T.render(["DOOMSDAY"], 96, 800, 0.06)
+            y = 512 // 2 - r.size[1] // 2 - 34
+            lst.alpha_composite(r.image, ((512 - r.size[0]) // 2, y))
+            sub = T.render(["LISTS"], 64, 800, 0.24, fill=RED + (255,))
+            lst.alpha_composite(sub.image, ((512 - sub.size[0]) // 2, y + r.size[1] + 18))
+            lst.convert("RGB").save(os.path.join(LISTS_ADDON, "icon.png"), optimize=True)
+            fan.convert("RGB").save(os.path.join(LISTS_ADDON, "fanart.jpg"), quality=88)
 
     def run(self) -> None:
         for d in ("t", "d", "road", "ui"):

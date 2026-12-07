@@ -1,17 +1,17 @@
-"""Doomsday on the home screen: the add-on's plugin side (plugin://script.doomsday/).
+"""Doomsday on the home screen: the lists behind Doomsday Lists
+(plugin.video.doomsday, plugin://plugin.video.doomsday/).
 
-Skins show these listings as widgets. Kodi also lists the add-on under Video
-add-ons: opening it there (or with RunAddon, or from its info dialog) lists the
-root for the Videos window, and that opens the map instead (see `_by_hand`).
+That add-on is only an entry point (its plugin.py runs `run`); the code,
+settings, sign-in and cache are script.doomsday's. Doomsday itself has no
+plugin part, so opening it never goes through Kodi's Videos window.
 
-    plugin://script.doomsday/                        menu: the lists, the routes (open the map), Countdown
-    plugin://script.doomsday/widgets/                the same menu, also in the Videos window
-    plugin://script.doomsday/?list=upnext            the title up next
-    plugin://script.doomsday/?list=continue          titles in progress
-    plugin://script.doomsday/?list=next              owned, unwatched titles after up next
-    plugin://script.doomsday/?list=missing           titles not in your library
-    plugin://script.doomsday/?list=countdown         one item: "Avengers: Doomsday in 11 days"
-    plugin://script.doomsday/?list=route&route=ID    every stop of a route
+    plugin://plugin.video.doomsday/                        menu: the lists, the routes (open the map), Countdown
+    plugin://plugin.video.doomsday/?list=upnext            the title up next
+    plugin://plugin.video.doomsday/?list=continue          titles in progress
+    plugin://plugin.video.doomsday/?list=next              owned, unwatched titles after up next
+    plugin://plugin.video.doomsday/?list=missing           titles not in your library
+    plugin://plugin.video.doomsday/?list=countdown         one item: "Avengers: Doomsday in 11 days"
+    plugin://plugin.video.doomsday/?list=route&route=ID    every stop of a route
 
 The lists follow the route chosen under Settings > Home screen, else the last
 route opened in Doomsday. `&route=ID` pins one widget to a route. Other
@@ -51,9 +51,10 @@ from .core.models import IN_PROGRESS, OWNED, WATCHED, NodeState, PackSummary, Pa
 from .playback import jf4k
 
 ADDON_ID = "script.doomsday"
-BASE_URL = "plugin://{}/".format(ADDON_ID)
+PLUGIN_ID = "plugin.video.doomsday"     # Doomsday Lists, which runs this module
+BASE_URL = "plugin://{}/".format(PLUGIN_ID)
 OPEN_BUILTIN = "RunScript({})".format(ADDON_ID)
-VIDEOS_WINDOW = 10025
+MENU_TITLE = "Doomsday Lists"  # skins label the parent-folder item with it; "Doomsday" read as the map
 PACKS_PATH = "/Doomsday/api/packs"
 
 CACHE_TTL_S = 60.0       # widgets on one screen share one fetch
@@ -661,8 +662,6 @@ def parse_args(argv: Sequence[str]) -> Tuple[int, Dict[str, str]]:
     m = re.match(r"^widget/(\w+)$", path)
     if m and "list" not in params and "action" not in params:
         params["list"] = m.group(1)
-    elif path in ("widget", "widgets") and not params:
-        params["menu"] = "1"
     return handle, params
 
 
@@ -815,13 +814,13 @@ def _list(handle: int, params: Dict[str, str]) -> None:
         data = make_source().load(request_from_settings(params.get("route", "")))
     except Problem as p:
         util.log("widget {}: {}".format(which or "root", p))
-        _render(handle, [problem_entry(p.kind, art)], "Doomsday", "")
+        _render(handle, [problem_entry(p.kind, art)], MENU_TITLE, "")
         return
     count = clamp_count(util.setting(S_COUNT))
     today = _dt.date.today()
     if not which:
         entries = root_entries(data, today, count, art)
-        category, content = "Doomsday", ""
+        category, content = MENU_TITLE, ""
     else:
         entries = list_entries(data, which, today, count, art.get("fanart", ""))
         label = dict(TITLE_LISTS).get(which) or ("Countdown" if which == COUNTDOWN else "")
@@ -851,30 +850,6 @@ def _open(handle: int, route: str = "") -> None:
     xbmc.executebuiltin(open_builtin(route))
 
 
-def _by_hand(params: Dict[str, str]) -> bool:
-    """The bare root, listed for the Videos window: someone opened the add-on
-    (Video add-ons, its info dialog, a RunAddon shortcut), so they get the
-    map, not a menu. Widgets list it with Home (or a skin dialog) active, and
-    `/widgets/` always gives the menu."""
-    xbmc, _g, _p, _u = _kodi()
-    return not params and bool(xbmc.getCondVisibility("Window.IsActive(videos)"))
-
-
-def _launch(handle: int) -> None:
-    """End the Videos window's listing and open the map. Opened from Video
-    add-ons, the window stays on that list, so leaving the map goes back to
-    it. Opened by RunAddon (a home shortcut, the add-on's info dialog), Kodi
-    opened the Videos window just for us and would fall back to its root, one
-    more Back away: close it first, so leaving the map goes back to where the
-    shortcut was. Both builtins run in order once Kodi has the failed listing."""
-    xbmc, _g, xbmcplugin, util = _kodi()
-    just_for_us = xbmc.getInfoLabel("Container.FolderPath").startswith(BASE_URL)
-    if handle >= 0:
-        xbmcplugin.endOfDirectory(handle, succeeded=False, updateListing=False, cacheToDisc=False)
-    util.log("widget: add-on opened{}; starting Doomsday".format(" by a shortcut" if just_for_us else ""))
-    if just_for_us:
-        xbmc.executebuiltin("Action(Back,{})".format(VIDEOS_WINDOW))
-    xbmc.executebuiltin(OPEN_BUILTIN)
 
 
 def _play(handle: int, params: Dict[str, str]) -> None:
@@ -949,7 +924,5 @@ def run(argv: Sequence[str]) -> None:
         _play(handle, params)
     elif action == "open":
         _open(handle, params.get("route", ""))
-    elif _by_hand(params):
-        _launch(handle)
     else:
         _list(handle, params)

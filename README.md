@@ -65,6 +65,7 @@ Everything for Kodi is in [`kodi/`](kodi/):
 | Path | What |
 |---|---|
 | `kodi/script.doomsday/` | The add-on (Python 3.8+, no dependencies) |
+| `kodi/plugin.video.doomsday/` | Doomsday Lists: the widget lists, run from the add-on's code (installed with it) |
 | `kodi/tools/build_assets.py`, `gen_skin.py` | Pre-render display text, digits, textures and road strips, then generate one window per route. Kodi add-ons can't ship fonts, so display text is drawn into images. |
 | `kodi/tools/build_repo.py`, `publish_repo.py`, `serve_repo.py` | Build the Kodi repository, publish it to the `gh-pages` branch, or serve it on your LAN |
 | `kodi/tools/publish_plugin.py` | Build the Jellyfin plugin and publish it as a Jellyfin plugin repository under `jellyfin/` on `gh-pages` |

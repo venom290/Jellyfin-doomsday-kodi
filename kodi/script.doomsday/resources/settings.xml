@@ -68,7 +68,7 @@
         </setting>
         <setting id="widget_browse" type="action" label="32133" help="32134">
           <level>0</level>
-          <data>ActivateWindow(Videos,plugin://script.doomsday/widgets/,return)</data>
+          <data>ActivateWindow(Videos,plugin://plugin.video.doomsday/,return)</data>
           <constraints>
             <allowempty>true</allowempty>
           </constraints>

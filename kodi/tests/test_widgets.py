@@ -1,4 +1,4 @@
-"""Home-screen widgets (plugin://script.doomsday/): what each list shows, the
+"""Home-screen widgets (plugin://plugin.video.doomsday/): what each list shows, the
 profile cache, non-interactive sign-in, and what selecting an item does."""
 
 import datetime as dt
@@ -452,7 +452,7 @@ def test_refused_borrowed_falls_back_to_our_own(fake_server, profile):
 
 def test_no_sign_in_shows_one_item_that_opens_doomsday(profile, monkeypatch):
     listed = capture(monkeypatch)
-    w.run(["plugin://script.doomsday/", "3", "?list=upnext", "resume:false"])
+    w.run(["plugin://plugin.video.doomsday/", "3", "?list=upnext", "resume:false"])
     got = items(listed)
     assert [(li.getLabel(), url, folder) for url, li, folder in got] == [("Sign in to Doomsday", w.open_url(), False)]
     assert got[0][1].getProperty("IsPlayable") == "false"
@@ -476,57 +476,27 @@ def items(listed):
 def test_root_listing(fake_server, profile, monkeypatch):
     write_jf4k(profile, fake_server.url, fake_server.token)
     listed = capture(monkeypatch)
-    w.run(["plugin://script.doomsday/", "1", "", "resume:false"])
+    w.run(["plugin://plugin.video.doomsday/", "1", "", "resume:false"])
     got = items(listed)
     labels = [li.getLabel() for _, li, _ in got]
     assert labels[:4] == ["Up next", "Continue watching", "Next on the route", "Not in your library"]
     assert labels[4:7] == ["Release order", "Chronological", "Road to Doomsday"]
     assert labels[7].startswith("Avengers: Doomsday") and len(labels) == 8
     urls = [u for u, _, _ in got]
-    assert urls[0] == "plugin://script.doomsday/?list=upnext"
+    assert urls[0] == "plugin://plugin.video.doomsday/?list=upnext"
     # A route opens the map on it; it isn't a Kodi list.
-    assert urls[4] == "plugin://script.doomsday/?action=open&route=release"
+    assert urls[4] == "plugin://plugin.video.doomsday/?action=open&route=release"
     assert [f for _, _, f in got] == [True, True, True, True, False, False, False, False]
     assert all(li.getProperty("IsPlayable") == "false" for _, li, _ in got[4:])
     assert not xbmc.builtins
 
 
-def test_opening_the_add_on_opens_the_map(fake_server, profile, monkeypatch):
-    """The bare root listed for the Videos window (Video add-ons, RunAddon):
-    no menu, the map; a widget (Home active) or /widgets/ still get the menu."""
-    write_jf4k(profile, fake_server.url, fake_server.token)
-    xbmc.cond_visibility["Window.IsActive(videos)"] = True
-    xbmc.info_labels["Container.FolderPath"] = "addons://sources/video"  # clicked in Video add-ons
-    try:
-        listed = capture(monkeypatch)
-        w.run(["plugin://script.doomsday/", "2", "", "resume:false"])
-        assert listed == [("end", {"succeeded": False, "updateListing": False, "cacheToDisc": False}, None)]
-        assert xbmc.builtins == ["RunScript(script.doomsday)"]  # the Videos window stays on that list
-        # RunAddon from a shortcut: Kodi opened the Videos window just for us; close it first.
-        del xbmc.builtins[:]
-        xbmc.info_labels["Container.FolderPath"] = "plugin://script.doomsday/"
-        listed = capture(monkeypatch)
-        w.run(["plugin://script.doomsday/", "1", "", "resume:false"])
-        assert xbmc.builtins == ["Action(Back,10025)", "RunScript(script.doomsday)"]
-        assert not [x for x in listed if x[0] != "end"]
-        del xbmc.builtins[:]
-        for path, query in (("plugin://script.doomsday/widgets/", ""), ("plugin://script.doomsday/", "?list=next")):
-            listed = capture(monkeypatch)
-            w.run([path, "3", query, "resume:false"])
-            assert items(listed) and not xbmc.builtins
-    finally:
-        xbmc.info_labels.pop("Container.FolderPath", None)
-    xbmc.cond_visibility.clear()  # a widget on Home
-    listed = capture(monkeypatch)
-    w.run(["plugin://script.doomsday/", "4", "", "resume:false"])
-    assert len(items(listed)) == 8 and not xbmc.builtins
-
 
 def test_open_on_a_route():
-    assert w.open_url(route="essentials") == "plugin://script.doomsday/?action=open&route=essentials"
+    assert w.open_url(route="essentials") == "plugin://plugin.video.doomsday/?action=open&route=essentials"
     assert w.open_builtin("essentials") == "RunScript(script.doomsday,route=essentials)"
     assert w.open_builtin("") == w.open_builtin("a,b") == w.open_builtin("x)") == "RunScript(script.doomsday)"
-    w.run(["plugin://script.doomsday/", "-1", "?action=open&route=chronological", ""])
+    w.run(["plugin://plugin.video.doomsday/", "-1", "?action=open&route=chronological", ""])
     assert xbmc.builtins == ["RunScript(script.doomsday,route=chronological)"]
 
 
@@ -535,19 +505,19 @@ def test_title_lists(fake_server, profile, monkeypatch):
     util.set_setting(w.S_COUNT, "4")
     try:
         listed = capture(monkeypatch)
-        w.run(["plugin://script.doomsday/", "1", "?list=next&refresh=123", "resume:false"])
+        w.run(["plugin://plugin.video.doomsday/", "1", "?list=next&refresh=123", "resume:false"])
         got = items(listed)
     finally:
         util.set_setting(w.S_COUNT, "10")
     assert len(got) == 4
     for url, li, folder in got:
-        assert url.startswith("plugin://script.doomsday/?action=play&key=") and url.endswith("&route=release")
+        assert url.startswith("plugin://plugin.video.doomsday/?action=play&key=") and url.endswith("&route=release")
         assert not folder and li.getProperty("IsPlayable") == "true"
         assert li.getArt("poster").startswith(fake_server.url) and li.getArt("fanart")
     listed = capture(monkeypatch)
-    w.run(["plugin://script.doomsday/", "1", "?list=missing", "resume:false"])
+    w.run(["plugin://plugin.video.doomsday/", "1", "?list=missing", "resume:false"])
     for url, li, _ in items(listed):
-        assert url.startswith("plugin://script.doomsday/?action=open&key=") and url.endswith("&route=release")
+        assert url.startswith("plugin://plugin.video.doomsday/?action=open&key=") and url.endswith("&route=release")
         assert li.getProperty("IsPlayable") == "false" and li.getProperty("Doomsday.Status") == "missing"
 
 
@@ -558,14 +528,14 @@ def test_pinned_route_setting_and_widget_route(fake_server, profile, monkeypatch
     try:
         assert w.request_from_settings().pinned == "essentials"
         listed = capture(monkeypatch)
-        w.run(["plugin://script.doomsday/", "1", "?list=upnext", "resume:false"])
+        w.run(["plugin://plugin.video.doomsday/", "1", "?list=upnext", "resume:false"])
         assert items(listed)[0][0].endswith("&route=essentials")
         listed = capture(monkeypatch)
-        w.run(["plugin://script.doomsday/", "1", "?list=upnext&route=chronological", "resume:false"])
+        w.run(["plugin://plugin.video.doomsday/", "1", "?list=upnext&route=chronological", "resume:false"])
         assert items(listed)[0][0].endswith("&route=chronological")
         util.set_setting(w.S_ROUTE, w.LAST_USED)
         listed = capture(monkeypatch)
-        w.run(["plugin://script.doomsday/widget/route", "1", "", "resume:false"])
+        w.run(["plugin://plugin.video.doomsday/widget/route", "1", "", "resume:false"])
         got = items(listed)
         assert got[0][0].endswith("&route=chronological") and len(got) > 20
     finally:
@@ -574,11 +544,10 @@ def test_pinned_route_setting_and_widget_route(fake_server, profile, monkeypatch
 
 
 def test_parse_args():
-    assert w.parse_args(["plugin://script.doomsday/", "7", "?list=next&route=x&refresh=1", "resume:false"]) == \
+    assert w.parse_args(["plugin://plugin.video.doomsday/", "7", "?list=next&route=x&refresh=1", "resume:false"]) == \
         (7, {"list": "next", "route": "x", "refresh": "1"})
-    assert w.parse_args(["plugin://script.doomsday/widget/upnext", "2", ""]) == (2, {"list": "upnext"})
-    assert w.parse_args(["plugin://script.doomsday/"]) == (-1, {})
-    assert w.parse_args(["plugin://script.doomsday/widgets/", "4", ""]) == (4, {"menu": "1"})
+    assert w.parse_args(["plugin://plugin.video.doomsday/widget/upnext", "2", ""]) == (2, {"list": "upnext"})
+    assert w.parse_args(["plugin://plugin.video.doomsday/"]) == (-1, {})
 
 
 # -- selecting an item -------------------------------------------------------------------------
@@ -621,7 +590,7 @@ def test_play_opens_the_library_item_after_releasing_kodi(fake_server, profile, 
     st = w.make_source().load(w.Request()).state
     nu = st.node(st.next_up_key)
     jdb(nu.item_id, "movie", 109)
-    w.run(["plugin://script.doomsday/", "12", "?action=play&key={}&route=release".format(nu.key), "resume:false"])
+    w.run(["plugin://plugin.video.doomsday/", "12", "?action=play&key={}&route=release".format(nu.key), "resume:false"])
     assert order == [("resolved", 12, False),
                      ("rpc", "Player.Open", {"item": {"movieid": 109}, "options": {"resume": True}})]
 
@@ -631,7 +600,7 @@ def test_play_series_goes_to_the_next_episode_through_jellyfin_for_kodi(fake_ser
     xbmc.cond_visibility["System.HasAddon(plugin.video.jellyfin)"] = True
     st = w.make_source().load(w.Request()).state
     series = next(n for n in st.nodes if n.type == "tv" and n.owned)
-    w.run(["plugin://script.doomsday/", "4", "?action=play&key={}&route=release".format(series.key), ""])
+    w.run(["plugin://plugin.video.doomsday/", "4", "?action=play&key={}&route=release".format(series.key), ""])
     assert order[0] == ("resolved", 4, False)
     assert len(xbmc.played) == 1 and xbmc.played[0].startswith("plugin://plugin.video.jellyfin/?mode=play&id=")
 
@@ -640,7 +609,7 @@ def test_play_without_any_player_only_notifies(fake_server, profile, jdb, order,
     write_jf4k(profile, fake_server.url, fake_server.token)
     st = w.make_source().load(w.Request()).state
     nu = st.node(st.next_up_key)
-    w.run(["plugin://script.doomsday/", "4", "?action=play&key={}&route=release".format(nu.key), ""])
+    w.run(["plugin://plugin.video.doomsday/", "4", "?action=play&key={}&route=release".format(nu.key), ""])
     assert order == [("resolved", 4, False)] and xbmc.played == []
     shown = dialogs.shown("notification")
     assert len(shown) == 1 and "Jellyfin for Kodi isn't installed" in shown[0][0][1]
@@ -653,10 +622,10 @@ def test_missing_titles_and_info_items_open_doomsday(fake_server, profile, order
     for query in ("?action=open&key={}&route=release".format(gone.key),
                   "?action=play&key={}&route=release".format(gone.key)):
         del xbmc.builtins[:]
-        w.run(["plugin://script.doomsday/", "8", query, ""])
+        w.run(["plugin://plugin.video.doomsday/", "8", query, ""])
         assert xbmc.builtins == ["RunScript(script.doomsday,route=release)"]  # on the title's route
     del xbmc.builtins[:]
-    w.run(["plugin://script.doomsday/", "-1", "?action=open", ""])  # from the Videos window: nothing to release
+    w.run(["plugin://plugin.video.doomsday/", "-1", "?action=open", ""])  # from the Videos window: nothing to release
     assert xbmc.builtins == ["RunScript(script.doomsday)"]
     assert order == [("resolved", 8, False), ("resolved", 8, False)]
 

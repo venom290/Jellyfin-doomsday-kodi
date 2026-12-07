@@ -8,7 +8,7 @@ screenshotted without a TV. Several instances can run at once: set `KODI_INST`
 python3 kodi/tools/fake_server.py --port 8096 &      # stand-in Jellyfin + Doomsday plugin
 KODI_INST=1 kodi/dev/jf4k_profile.sh                 # pretend Jellyfin for Kodi is signed in
 KODI_INST=1 kodi/dev/start.sh                        # Kodi with Doomsday linked from the tree
-KODI_INST=1 kodi/dev/builtin.sh 'RunScript(script.doomsday)'   # open the map (RunAddon does too; the widget menu is plugin://script.doomsday/widgets/)
+KODI_INST=1 kodi/dev/builtin.sh 'RunScript(script.doomsday)'   # open the map (the widget lists: plugin://plugin.video.doomsday/)
 KODI_INST=1 kodi/dev/rpc.sh Input.Down               # drive it (Input.Up/Left/Right/Select/Back)
 KODI_INST=1 kodi/dev/focus.sh                        # what has focus
 KODI_INST=1 kodi/dev/shot.sh /tmp/shot.png 50        # screenshot at 50%
@@ -22,6 +22,30 @@ Notes learned the hard way:
 - Audio is forced to ALSA (no device): the PipeWire sink can crash Kodi under Xvfb.
 - Python changes need the add-on re-run, not a Kodi restart. Skin XML is re-read
   each time a window opens.
+
+## Kodi 21 and third-party skins
+
+`start21.sh` runs Ubuntu 26.04's Kodi 21.3 (the SHIELD's version) in a chroot
+with the same conventions, for skins that need Kodi 21. Build the chroot once
+with `kodi/dev/start21.sh --build`. A skin and its dependencies go in the
+instance's `addons` folder; Kodi's add-on mirror may be unreachable, so fetch
+them from GitHub (`xbmc/repo-scripts`, branch `matrix`, has the
+`script.module.*` libraries).
+
+```bash
+KODI_INST=7 KODI_HOME_ROOT=/opt/k21/root kodi/dev/jf4k_profile.sh
+KODI_INST=7 kodi/dev/start21.sh
+KODI_INST=7 kodi/dev/rpc.sh Settings.SetSettingValue '{"setting":"lookandfeel.skin","value":"skin.altus"}'
+```
+
+- Add-ons copied in by hand start disabled: enable them with `Addons.SetAddonEnabled`.
+  Kodi then asks to enable them and to keep a new skin. Answer within 10 s, or it reverts.
+- To test updates the way a device gets them, install the published build and
+  `repository.doomsday` by hand, start `NO_LINK=1`, and set the add-on's `origin` to
+  `repository.doomsday` in `Database/Addons33.db` (Kodi stopped). Kodi only
+  auto-updates add-ons from the repository they came from. Then serve a new
+  build with `serve_repo.py --port 8099` (built with `--base-url http://127.0.0.1:8099/`)
+  and run `builtin.sh UpdateAddonRepos`.
 
 ## Skin preview
 

@@ -6,3 +6,5 @@ script.doomsday/icon.png
 script.doomsday/fanart.jpg
 __pycache__/
 *.pyc
+plugin.video.doomsday/icon.png
+plugin.video.doomsday/fanart.jpg

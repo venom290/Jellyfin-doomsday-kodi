@@ -8,6 +8,7 @@ Writes kodi/dist/repo/, ready to serve as static files from any web host:
   index.html                              browsable from Kodi's File manager (Add source)
   repository.doomsday-<v>.zip             install once with "Install from zip file"
   script.doomsday-<v>.zip                 the add-on itself (also installable directly)
+  plugin.video.doomsday-<v>.zip           Doomsday Lists, the widget lists (a dependency of script.doomsday)
   addons.xml, addons.xml.md5              what the repository add-on reads for updates
   <addon id>/<addon id>-<version>.zip     where Kodi downloads installs and updates
   <addon id>/icon.png, fanart.jpg         artwork for Kodi's add-on browser
@@ -15,8 +16,10 @@ Writes kodi/dist/repo/, ready to serve as static files from any web host:
 --base-url is where that folder will be served from. It is baked into the
 repository add-on, so the repository zip only changes when the URL does.
 
-Each build stamps script.doomsday with a fresh version (0.1.<build>) so Kodi
-sees it as an update. Pass --version to choose one yourself.
+Each build stamps script.doomsday and Doomsday Lists with the same fresh
+version (0.1.<build>) so Kodi sees both as an update; script.doomsday requires
+that exact Doomsday Lists build, so they update together. Pass --version to
+choose one yourself.
 """
 
 import argparse
@@ -35,6 +38,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 KODI = os.path.abspath(os.path.join(HERE, ".."))
 ROOT = os.path.abspath(os.path.join(KODI, ".."))
 ADDON_DIR = os.path.join(KODI, "script.doomsday")
+LISTS_ID = "plugin.video.doomsday"
+LISTS_DIR = os.path.join(KODI, LISTS_ID)
 DIST = os.path.join(KODI, "dist", "repo")
 
 REPO_ID = "repository.doomsday"
@@ -67,6 +72,15 @@ def read(path: str) -> str:
 
 def stamp_version(addon_xml: str, version: str) -> str:
     return re.sub(r'(<addon\b[^>]*\bversion=")[^"]*(")', r"\g<1>{}\g<2>".format(version), addon_xml, count=1)
+
+
+def stamp_import(addon_xml: str, addon_id: str, version: str) -> str:
+    """Require `version` of `addon_id` (the matching Doomsday Lists build)."""
+    pat = r'(<import\s+addon="{}"\s+version=")[^"]*(")'.format(re.escape(addon_id))
+    out, n = re.subn(pat, r"\g<1>{}\g<2>".format(version), addon_xml, count=1)
+    if n != 1:
+        raise SystemExit("{} doesn't import {}".format(ADDON_ID, addon_id))
+    return out
 
 
 def addon_body(addon_xml: str) -> str:
@@ -144,27 +158,34 @@ def build(base_url: str, version: str, skip_assets: bool) -> str:
                 subprocess.check_call([sys.executable, path])
 
     # Keep older add-on zips that are already in dist (rollback), drop the rest.
-    old = []
-    adir = os.path.join(DIST, ADDON_ID)
-    if os.path.isdir(adir):
-        old = sorted((f for f in os.listdir(adir) if f.endswith(".zip")), key=zip_version)
     keep = {}
-    for f in old[-(KEEP - 1):] if KEEP > 1 else []:
-        with open(os.path.join(adir, f), "rb") as fh:
-            keep[f] = fh.read()
+    for aid in (ADDON_ID, LISTS_ID):
+        adir = os.path.join(DIST, aid)
+        old = sorted((f for f in os.listdir(adir) if f.endswith(".zip")), key=zip_version) \
+            if os.path.isdir(adir) else []
+        for f in old[-(KEEP - 1):] if KEEP > 1 else []:
+            with open(os.path.join(adir, f), "rb") as fh:
+                keep[(aid, f)] = fh.read()
     shutil.rmtree(DIST, ignore_errors=True)
-    os.makedirs(adir)
-    for f, data in keep.items():
-        with open(os.path.join(adir, f), "wb") as fh:
+    for aid in (ADDON_ID, LISTS_ID):
+        os.makedirs(os.path.join(DIST, aid))
+    for (aid, f), data in keep.items():
+        with open(os.path.join(DIST, aid, f), "wb") as fh:
             fh.write(data)
 
-    # The add-on.
-    addon_xml = stamp_version(read(os.path.join(ADDON_DIR, "addon.xml")), version)
+    # The add-on, and Doomsday Lists at the same version (Doomsday requires it).
+    adir = os.path.join(DIST, ADDON_ID)
+    addon_xml = stamp_import(stamp_version(read(os.path.join(ADDON_DIR, "addon.xml")), version), LISTS_ID, version)
     licences = {"resources/LICENSES/OFL.txt": read(os.path.join(KODI, "fonts", "OFL.txt"))}
     addon_zip = os.path.join(adir, "{}-{}.zip".format(ADDON_ID, version))
     zip_dir(ADDON_DIR, addon_zip, ADDON_ID, dict(licences, **{"addon.xml": addon_xml}))
-    for art in ("icon.png", "fanart.jpg"):
-        shutil.copy(os.path.join(ADDON_DIR, art), os.path.join(adir, art))
+    ldir = os.path.join(DIST, LISTS_ID)
+    lists_xml = stamp_version(read(os.path.join(LISTS_DIR, "addon.xml")), version)
+    lists_zip = os.path.join(ldir, "{}-{}.zip".format(LISTS_ID, version))
+    zip_dir(LISTS_DIR, lists_zip, LISTS_ID, {"addon.xml": lists_xml})
+    for src, dst in ((ADDON_DIR, adir), (LISTS_DIR, ldir)):
+        for art in ("icon.png", "fanart.jpg"):
+            shutil.copy(os.path.join(src, art), os.path.join(dst, art))
 
     # The repository add-on (built from text, plus the add-on's icon).
     rdir = os.path.join(DIST, REPO_ID)
@@ -180,8 +201,8 @@ def build(base_url: str, version: str, skip_assets: bool) -> str:
     shutil.rmtree(staging)
 
     # addons.xml + md5.
-    addons = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<addons>\n{}\n{}\n</addons>\n'.format(
-        addon_body(addon_xml), addon_body(repo_xml))
+    addons = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<addons>\n{}\n</addons>\n'.format(
+        "\n".join(addon_body(x) for x in (addon_xml, lists_xml, repo_xml)))
     with open(os.path.join(DIST, "addons.xml"), "w", encoding="utf-8") as f:
         f.write(addons)
     with open(os.path.join(DIST, "addons.xml.md5"), "w") as f:
@@ -190,8 +211,9 @@ def build(base_url: str, version: str, skip_assets: bool) -> str:
     # Top-level copies so "Install from zip file" finds both zips in one place.
     top_repo = os.path.basename(repo_zip)
     top_addon = os.path.basename(addon_zip)
-    shutil.copy(repo_zip, os.path.join(DIST, top_repo))
-    shutil.copy(addon_zip, os.path.join(DIST, top_addon))
+    top_lists = os.path.basename(lists_zip)
+    for z in (repo_zip, addon_zip, lists_zip):
+        shutil.copy(z, os.path.join(DIST, os.path.basename(z)))
 
     # Browsable listings. Every file must be listed: once Kodi has browsed a web
     # folder it caches the listing, and treats anything missing from it as not
@@ -203,8 +225,9 @@ def build(base_url: str, version: str, skip_assets: bool) -> str:
         with open(os.path.join(d, "index.html"), "w") as f:
             f.write(index_html(title, entries))
     listing(adir, ADDON_ID)
+    listing(ldir, LISTS_ID)
     listing(rdir, REPO_ID)
-    listing(DIST, "Doomsday for Kodi", first=(top_repo, top_addon))
+    listing(DIST, "Doomsday for Kodi", first=(top_repo, top_addon, top_lists))
     # GitHub Pages: serve files as they are.
     open(os.path.join(DIST, ".nojekyll"), "w").close()
     return addon_zip

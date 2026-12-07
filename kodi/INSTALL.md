@@ -62,9 +62,12 @@ The first time it runs, Doomsday tries the following in order:
 
 ## Doomsday on your home screen
 
-Doomsday appears under both *Add-ons → Program add-ons* and *Add-ons → Video add-ons*. Both open the map, and so does a home menu shortcut to the add-on.
+Doomsday comes as two add-ons. Kodi installs and updates both together.
 
-Doomsday also has lists that skins can show as widgets on the home screen: *Up next*, *Continue watching*, *Next on the route* and *Not in your library*. The same menu has one item per route, which opens the map on that route, and the countdown. To look through the lists yourself, go to *Settings → Home screen → Browse the lists* (on Doomsday's context menu choose *Settings*, or use the add-on's *Configure* button).
+- **Doomsday** is under *Add-ons → Program add-ons*. It opens the map, and so does a home menu shortcut to it.
+- **Doomsday Lists** is under *Add-ons → Video add-ons*. It holds the lists that skins can show as widgets on the home screen: *Up next*, *Continue watching*, *Next on the route* and *Not in your library*. The same menu has one item per route, which opens the map on that route, and the countdown. *Settings → Home screen → Browse the lists* in Doomsday opens it too.
+
+The lists are a separate add-on because Kodi opens every video add-on in its Videos window first, which briefly showed a menu each time Doomsday was opened. Doomsday Lists uses Doomsday's sign-in and settings and has none of its own.
 
 **What selecting a title does.** It plays the title the same way the map does:
 
@@ -80,21 +83,23 @@ The lists use the *Jellyfin for Kodi* sign-in or Doomsday's own saved sign-in, a
 
 Favourites work in every skin, including Estuary.
 
-- **The map:** in *Add-ons → Program add-ons* or *Video add-ons*, open the context menu on Doomsday (long-press Select) and choose *Add to favourites*.
-- **One list:** go to Doomsday's *Settings → Home screen → Browse the lists*. Open the context menu on a list, for example *Up next*, and choose *Add to favourites*. The favourite opens that list.
+- **The map:** in *Add-ons → Program add-ons*, open the context menu on Doomsday (long-press Select) and choose *Add to favourites*.
+- **One list:** in *Add-ons → Video add-ons → Doomsday Lists*, open the context menu on a list, for example *Up next*, and choose *Add to favourites*. The favourite opens that list.
 
 Estuary shows favourites under *Favourites* on the home menu. Most other skins can add a favourites row or a single favourite to their home menu.
 
-**Home menu shortcuts:** a shortcut to the add-on opens the map, whether the shortcut editor stores `RunScript(script.doomsday)` or `RunAddon(script.doomsday)`. Back on the map returns to where the shortcut was. To open on one route, use the custom action `RunScript(script.doomsday,route=chronological)`. The route ids are `release`, `chronological` and `essentials` (*Road to Doomsday*).
+**Home menu shortcuts:** a shortcut to Doomsday opens the map, whether the shortcut editor stores `RunScript(script.doomsday)` or `RunAddon(script.doomsday)`. Back on the map returns to where the shortcut was. To open on one route, use the custom action `RunScript(script.doomsday,route=chronological)`. The route ids are `release`, `chronological` and `essentials` (*Road to Doomsday*).
 
 ### Widgets
 
-**Estuary** has no custom widgets. Its home *Add-ons* section has a *Video add-ons* row and a *Program add-ons* row, and Doomsday in either one opens the map. To get one list on Estuary's home screen, add it to favourites (see above), or use a skin with custom widgets.
+**Estuary** has no custom widgets. Its home *Add-ons* section has a *Program add-ons* row, where Doomsday opens the map, and a *Video add-ons* row, where Doomsday Lists opens the lists. To get one list on Estuary's home screen, add it to favourites (see above), or use a skin with custom widgets.
+
+**Altus:** Doomsday is in the home *Add-ons* section under the *Program add-ons* tab, and Doomsday Lists under the *Video add-ons* tab, which is the one Altus shows first.
 
 **Skins with custom widgets** (Arctic Fuse, Arctic Horizon, Aeon Nox and others):
 
 1. Open the skin's home menu or widget editor. It is usually under *Settings → Skin settings* (*Customise home menu*, *Widgets* or *Manage widgets*). In some skins it is in the context menu of a home menu item.
-2. Add a widget. For its source, browse *Video add-ons → Doomsday*, open the list you want, for example *Up next*, and choose *Use as widget* (some skins say *Use this folder*). If the skin asks for a path instead, enter one from the table below. If browsing to Doomsday opens the map instead of the lists, give the skin the path `plugin://script.doomsday/widgets/` to browse, or enter a list's path.
+2. Add a widget. For its source, browse *Video add-ons → Doomsday Lists*, open the list you want, for example *Up next*, and choose *Use as widget* (some skins say *Use this folder*). If the skin asks for a path instead, enter one from the table below.
 3. Pick a layout. The lists supply posters and fanart, so poster and landscape layouts both work.
 4. Repeat for each list you want. Several Doomsday widgets share one request to Jellyfin.
 
@@ -107,18 +112,18 @@ Menu names differ between skins and versions. These are the usual routes:
 
 | Path | Shows |
 |---|---|
-| `plugin://script.doomsday/` | The Doomsday menu: the lists, one item per route (opens the map on it), the countdown. Opened from Videos, for example under *Video add-ons*, it opens the map instead |
-| `plugin://script.doomsday/widgets/` | The same menu, wherever it is opened |
-| `plugin://script.doomsday/?list=upnext` | Up next: the next title on your route |
-| `plugin://script.doomsday/?list=continue` | Continue watching: titles you have started |
-| `plugin://script.doomsday/?list=next` | Next on the route: the titles you own that come after Up next and that you haven't finished |
-| `plugin://script.doomsday/?list=missing` | Not in your library: titles on the route that Jellyfin doesn't have |
-| `plugin://script.doomsday/?list=countdown` | The countdown, for example "Avengers: Doomsday in 11 days" |
-| `plugin://script.doomsday/?list=route&route=release` | A whole route, in order. The route ids are `release`, `chronological` and `essentials` (*Road to Doomsday*) |
+| `plugin://plugin.video.doomsday/` | The Doomsday Lists menu: the lists, one item per route (opens the map on it), the countdown |
+| `plugin://plugin.video.doomsday/?list=upnext` | Up next: the next title on your route |
+| `plugin://plugin.video.doomsday/?list=continue` | Continue watching: titles you have started |
+| `plugin://plugin.video.doomsday/?list=next` | Next on the route: the titles you own that come after Up next and that you haven't finished |
+| `plugin://plugin.video.doomsday/?list=missing` | Not in your library: titles on the route that Jellyfin doesn't have |
+| `plugin://plugin.video.doomsday/?list=countdown` | The countdown, for example "Avengers: Doomsday in 11 days" |
+| `plugin://plugin.video.doomsday/?list=route&route=release` | A whole route, in order. The route ids are `release`, `chronological` and `essentials` (*Road to Doomsday*) |
 
 - The lists follow the route set under *Settings → Home screen → Route for widgets*. By default that is the route you last opened in Doomsday.
-- To give one widget its own route, add `&route=<id>`, for example `plugin://script.doomsday/?list=upnext&route=chronological`.
-- If a skin won't take `?` in a widget path, use `plugin://script.doomsday/widget/upnext` (and so on) instead.
+- To give one widget its own route, add `&route=<id>`, for example `plugin://plugin.video.doomsday/?list=upnext&route=chronological`.
+- If a skin won't take `?` in a widget path, use `plugin://plugin.video.doomsday/widget/upnext` (and so on) instead.
+- Widgets set up before Doomsday Lists existed use `plugin://script.doomsday/...` paths, which no longer work. Change `script.doomsday` to `plugin.video.doomsday` in them, or add them again from *Video add-ons → Doomsday Lists*.
 
 ### Keeping widgets up to date
 
@@ -131,7 +136,7 @@ Menu names differ between skins and versions. These are the usual routes:
 - If your skin keeps widgets longer than you'd like, add the property to the widget path. Use the skin's custom path option, or its XML:
 
   ```
-  plugin://script.doomsday/?list=upnext&refresh=$INFO[Window(Home).Property(Doomsday.Updated)]
+  plugin://plugin.video.doomsday/?list=upnext&refresh=$INFO[Window(Home).Property(Doomsday.Updated)]
   ```
 
 ### Settings

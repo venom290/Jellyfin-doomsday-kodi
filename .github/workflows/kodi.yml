@@ -39,7 +39,9 @@ jobs:
           python3 - <<'PY'
           import ast, pathlib, sys
           bad = []
-          for p in sorted(pathlib.Path("kodi/script.doomsday").rglob("*.py")):
+          paths = [q for d in ("kodi/script.doomsday", "kodi/plugin.video.doomsday")
+                   for q in pathlib.Path(d).rglob("*.py")]
+          for p in sorted(paths):
               try:
                   ast.parse(p.read_text(encoding="utf-8"), filename=str(p), feature_version=(3, 8))
               except SyntaxError as e:
@@ -54,5 +56,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: script.doomsday
-          path: kodi/dist/repo/script.doomsday-*.zip
+          path: |
+            kodi/dist/repo/script.doomsday-*.zip
+            kodi/dist/repo/plugin.video.doomsday-*.zip
           retention-days: 14
