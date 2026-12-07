@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="script.doomsday" name="Doomsday" version="0.1.9940" provider-name="Doomsday for Kodi">
+<addon id="script.doomsday" name="Doomsday" version="0.1.9951" provider-name="Doomsday for Kodi">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
     <!-- The widget lists. A separate add-on: a video plugin here would make
          Kodi open its Videos window whenever Doomsday is opened. Each build
          stamps this with its own version, so updates arrive together. -->
-    <import addon="plugin.video.doomsday" version="0.1.9940"/>
+    <import addon="plugin.video.doomsday" version="0.1.9951"/>
   </requires>
   <extension point="xbmc.python.script" library="default.py">
     <provides>executable</provides>
@@ -26,7 +26,7 @@
     <news>Development build.</news>
   </extension>
 </addon>
-<addon id="plugin.video.doomsday" name="Doomsday Lists" version="0.1.9940" provider-name="Doomsday for Kodi">
+<addon id="plugin.video.doomsday" name="Doomsday Lists" version="0.1.9951" provider-name="Doomsday for Kodi">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
   </requires>
