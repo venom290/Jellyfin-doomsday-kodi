@@ -1,77 +1,88 @@
 <div align="center">
 
-# DOOMSDAY
+# DOOMSDAY for Kodi
 
-**The whole MCU as a road map in your Jellyfin, counting down to *Avengers: Doomsday*.**
+**The whole MCU as a road map on your TV, counting down to *Avengers: Doomsday*.**
 
-<img src="docs/media/demo.gif" alt="Scrolling the Doomsday map: hero, countdown, Phase One chapter, posters along the road" width="720">
+A Kodi add-on version of [Doomsday](https://github.com/tjklint/jellyfin-doomsday) by [tjklint](https://github.com/tjklint).
 
+![Kodi 21](https://img.shields.io/badge/Kodi-21%20Omega-17b2e7?style=for-the-badge&logo=kodi&logoColor=white)
 ![Jellyfin 12.4+](https://img.shields.io/badge/Jellyfin-12.4%2B-00a4dc?style=for-the-badge&logo=jellyfin&logoColor=white)
-![.NET 10](https://img.shields.io/badge/.NET-10-512bd4?style=for-the-badge&logo=dotnet&logoColor=white)
-![Svelte 5](https://img.shields.io/badge/Svelte-5-ff3e00?style=for-the-badge&logo=svelte&logoColor=white)
-[![Downloads](https://img.shields.io/github/downloads/tjklint/jellyfin-doomsday/total?style=for-the-badge&logo=github&label=Downloads)](https://github.com/tjklint/jellyfin-doomsday/releases)
-[![Sponsor](https://img.shields.io/badge/Sponsor-tjklint-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/tjklint)
+![Status: early development](https://img.shields.io/badge/status-early%20development-e23636?style=for-the-badge)
 
 </div>
 
-## What you get
+## What it is
 
-- **Three routes:** release order, chronological, or *Road to Doomsday* (the 20 essentials).
-- **Your real progress:** watched titles light up from your Jellyfin history on any client. Titles you don't own show as locked, grayscale posters.
-- **Characters you've met:** each phase introduces its heroes (122 hand-curated debuts), in colour once you've seen them.
-- **One-click playlists:** save a route as a native Jellyfin playlist that plays in order on your TV, phone, or any app.
-- **A countdown** to Dec 18, 2026, and Doctor Doom waiting at the end of the road.
+Doomsday is a Jellyfin plugin. It draws the Marvel Cinematic Universe as a road of posters, phase by phase. Your progress, the characters you've met and a countdown to Dec 18, 2026 appear along the way, with Doctor Doom waiting at the end. The plugin shows this as a web page.
 
-<table>
-  <tr>
-    <td width="66%"><img src="docs/media/chapter.jpg" alt="Phase One chapter with character debuts and the road of posters"></td>
-    <td rowspan="2"><img src="docs/media/mobile.jpg" alt="The map on a phone"></td>
-  </tr>
-  <tr>
-    <td><img src="docs/media/finale.jpg" alt="The Avengers: Doomsday finale, with Doctor Doom on his throne"></td>
-  </tr>
-</table>
+This project brings that experience to Kodi as a full-screen add-on (`script.doomsday`), designed for a TV remote. It is built and tested for an NVIDIA SHIELD running Kodi 21.
 
-No Marvel artwork ships with the plugin: posters, logos and photos come from your own library, or once through your server's TMDB provider and are cached there.
+- **Same map, same data.** The add-on reads everything from the Doomsday plugin on your Jellyfin server: routes, progress, character debuts, artwork and playlists. Your progress is the same in Kodi, the web page and every other Jellyfin app.
+- **Plays from your Kodi library.** If [Jellyfin for Kodi](https://github.com/jellyfin/jellyfin-kodi) syncs your library, Doomsday plays titles from there. Resume points and watched status work as usual.
+- **No extra sign-in.** Doomsday reuses Jellyfin for Kodi's sign-in. Without it, you can sign in with Quick Connect or your password.
+- **Updates itself.** Test builds come from a Kodi repository served by this repo's GitHub Pages site. Kodi installs new builds as they are published.
+
+<img src="docs/media/demo.gif" alt="The original Doomsday web page: hero, countdown, Phase One chapter, posters along the road" width="720">
+
+<sub>The original web version, which the Kodi add-on recreates.</sub>
+
+## Status
+
+This is early development. Builds are published often for testing on the SHIELD.
+
+| Part | State |
+|---|---|
+| Install and auto-update from the Kodi repository | Working |
+| Connection check (Jellyfin for Kodi, server, plugin, library mapping) | Working |
+| Map screen: hero, countdown, routes, chapters, road, finale | In progress |
+| Details, playback through the Kodi library, playlists | In progress |
+| Doomsday's own sign-in (Quick Connect or password) | In progress |
+
+The full design is in [docs/kodi/PORTING_PLAN.md](docs/kodi/PORTING_PLAN.md).
 
 ## Install
 
-Needs **Jellyfin 12.4+**. In *Dashboard → Plugins → Repositories*, add:
+You need:
+- **Jellyfin 12.4+** with the **Doomsday** plugin. In *Dashboard → Plugins → Repositories*, add `https://raw.githubusercontent.com/tjklint/jellyfin-doomsday/gh-pages/manifest.json`, then install **Doomsday** from the catalog and restart.
+- **Kodi 21** (Omega). **Jellyfin for Kodi** is recommended.
 
-```
-https://raw.githubusercontent.com/tjklint/jellyfin-doomsday/gh-pages/manifest.json
-```
+Then, in Kodi:
+1. Go to *Settings → System → Add-ons* and turn on **Unknown sources**.
+2. Go to *Settings → File manager → Add source* and enter `https://venom290.github.io/Jellyfin-doomsday-kodi/`.
+3. Go to *Settings → Add-ons → Install from zip file*, open that source and choose `repository.doomsday-1.0.0.zip`.
+4. Go to *Install from repository → Doomsday repository → Program add-ons → Doomsday → Install*.
 
-Install **Doomsday** from the catalog and restart. Or unzip `Jellyfin.Plugin.Doomsday.dll` from a [release](https://github.com/tjklint/jellyfin-doomsday/releases) into `<config>/plugins/Doomsday/` and restart.
-
-## Use
-
-Open `https://<your-jellyfin>/Doomsday/`. You're signed in automatically if you use Jellyfin's web app in that browser; otherwise use Quick Connect or your password.
-
-Optional, for a built-in feel: with [File Transformation](https://github.com/IAmParadox27/jellyfin-plugin-file-transformation) installed, a **Doomsday** button appears in Jellyfin's header; add [Plugin Pages](https://github.com/IAmParadox27/jellyfin-plugin-pages) too and the map opens inside Jellyfin, with a side-menu entry.
-
-<img src="docs/media/inapp.jpg" alt="The map open inside Jellyfin, with the Doomsday button in the header" width="720">
+New builds then install automatically. Doomsday also checks for one each time it opens. [kodi/INSTALL.md](kodi/INSTALL.md) has the full guide: rolling back a build, troubleshooting and where Kodi's log lives.
 
 ## Develop
 
-Node 22+, Docker, and the .NET 10 SDK (or Docker).
+Everything for Kodi is in [`kodi/`](kodi/):
+
+| Path | What |
+|---|---|
+| `kodi/script.doomsday/` | The add-on (Python 3.8+, no dependencies) |
+| `kodi/tools/build_assets.py`, `gen_skin.py` | Pre-render display text, digits, textures and road strips, then generate one window per route. Kodi add-ons can't ship fonts, so display text is drawn into images. |
+| `kodi/tools/build_repo.py`, `publish_repo.py`, `serve_repo.py` | Build the Kodi repository, publish it to the `gh-pages` branch, or serve it on your LAN |
+| `kodi/tools/fake_server.py` | A stand-in Jellyfin server with the Doomsday API, for testing without a real server |
+| `kodi/dev/` | A desktop Kodi test harness. It runs headless Kodi instances, drives them over JSON-RPC and takes screenshots. |
+| `kodi/tests/` | pytest suite |
+| `kodi/CONTRACT.md` | How the generated skin and the Python code fit together |
+
+Building the assets needs Python 3 with Pillow:
 
 ```bash
-cd web && npm ci && npm run build && cd ..   # builds the map into the plugin
-dotnet build -c Release && dotnet test -c Release
-dev/up.sh                                    # Jellyfin 12.4 on :8097 with placeholder media, login dev/dev
+python3 kodi/tools/build_assets.py && python3 kodi/tools/gen_skin.py
+python3 -m pytest kodi/tests -q
+python3 kodi/tools/publish_repo.py --branch gh-pages --base-url https://venom290.github.io/Jellyfin-doomsday-kodi/
 ```
 
-`cd web && npm run dev` gives live UI reloads against the dev server. Franchises are JSON packs in [`packs/`](packs/) keyed by TMDB id ([schema](packs/schema.json)); `dotnet test` validates them.
+The rest of this repository is the upstream Jellyfin plugin (`src/`, `web/`, `packs/`, `tests/`), kept so the two can stay in step. Its build and development notes are in the [upstream README](https://github.com/tjklint/jellyfin-doomsday#develop). Install the plugin from upstream's catalog, not from this repository.
 
-## Contributing
+## Credits and license
 
-Debut fixes, new titles and new franchises are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+- [Doomsday](https://github.com/tjklint/jellyfin-doomsday) is by [tjklint](https://github.com/tjklint): the design, the curated packs and debuts, and the server plugin this add-on depends on. If it made your rewatch better, you can [sponsor them on GitHub](https://github.com/sponsors/tjklint).
+- Display type is [Big Shoulders Display](https://fonts.google.com/specimen/Big+Shoulders+Display), under the SIL Open Font License (see `kodi/fonts/OFL.txt`).
+- No Marvel artwork ships with the add-on. Posters, logos and photos come from your own Jellyfin server.
 
-## Sponsors
-
-If Doomsday made your rewatch better, you can [sponsor me on GitHub](https://github.com/sponsors/tjklint). ❤️
-
-## License
-
-[GPL-3.0](LICENSE)
+[GPL-3.0](LICENSE), like the original.
