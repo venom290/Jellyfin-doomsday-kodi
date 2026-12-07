@@ -7,7 +7,7 @@ inside Kodi's embedded Python (it can fail on second use in a process).
 
 import datetime as _dt
 import time as _time
-from typing import List, NamedTuple, Optional
+from typing import List, NamedTuple, Optional, Union
 
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
@@ -47,6 +47,25 @@ def days_until(release_date: str, now: Optional[float] = None) -> int:
     treats 0 as released, so the finale card flips a day before the ticker."""
     left = target_epoch(release_date) - (_time.time() if now is None else now)
     return max(0, int(left // 86_400))
+
+
+def released(release_date: str, now: Optional[float] = None) -> bool:
+    """True from local midnight at the start of the release date (the ticker's OUT NOW)."""
+    return (_time.time() if now is None else now) >= target_epoch(release_date)
+
+
+def moment(day: Union[_dt.date, _dt.datetime, None] = None) -> float:
+    """Seconds since the epoch for a day the caller has: None or today's date
+    is now, a datetime is that moment (naive = local time), any other date is
+    midday on it. So a widget that has only today's date counts exactly as the
+    map does at the same moment."""
+    if day is None:
+        return _time.time()
+    if isinstance(day, _dt.datetime):
+        return day.timestamp()
+    if day == _dt.date.today():
+        return _time.time()
+    return _time.mktime((day.year, day.month, day.day, 12, 0, 0, 0, 0, -1))
 
 
 def format_date(release_date: str) -> str:

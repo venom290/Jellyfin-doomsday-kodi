@@ -137,6 +137,9 @@ def test_summary():
     assert rq.summary(q.entries, 3, True) == ("Playing 4 titles from B (the first 5 videos)"
                                              " · 3 skipped, not in the Kodi library yet")
     assert rq.summary([], 3, False) == ""
+    # PLAY ROUTE starts at up next and leaves out what is watched, and says so.
+    assert rq.summary(q.entries, 0, False, skip_watched=True) == \
+        "Playing 4 titles from up next, skipping what you’ve watched"
 
 
 def test_episode_helpers():

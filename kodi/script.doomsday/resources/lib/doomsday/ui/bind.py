@@ -44,7 +44,7 @@ CLOCK_DIGITS = ("cd", 2, 2)
 WHEN_DIGITS = ("when", 3, 0)
 
 EMPTY_ROUTE_TEXT = "Nothing from this route is in your library yet."
-PL_DEFAULT_NOTE = "Plays this route in order on your TV, phone, or any Jellyfin app."
+PL_DEFAULT_NOTE = "Save as playlist keeps this route in order for any Jellyfin app."
 PL_NOTHING_OWNED = "Nothing on this route is in your library yet."
 PL_ERROR = "[COLOR FFFF6B5E]Couldn’t save the playlist. Try again.[/COLOR]"
 
@@ -137,6 +137,24 @@ def eps_text(node: Optional[NodeState]) -> str:
     if node and node.episodes and node.episodes.owned > 0:
         return "{} of {} episodes".format(node.episodes.watched, node.episodes.owned)
     return ""
+
+
+def episode_code(e: Optional[Dict[str, Any]]) -> str:
+    """'S1 E3' for a Jellyfin episode, "" without one."""
+    if not e:
+        return ""
+    return "S{} E{}".format(e.get("ParentIndexNumber") or 0, e.get("IndexNumber") or 0)
+
+
+def detail_eps_text(node: NodeState, next_ep: Optional[Dict[str, Any]] = None) -> str:
+    """The sheet's episode line: '2 of 6 episodes watched', and once the
+    episode WATCH plays is known (api.doomsday.next_episode), '… · next: S1 E3'."""
+    if not eps_text(node):
+        return ""
+    text = "{} of {} episodes watched".format(node.episodes.watched, node.episodes.owned)
+    if next_ep and node.episodes.watched < node.episodes.owned:
+        text += " · next: " + episode_code(next_ep)
+    return text
 
 
 def eps_percent(node: Optional[NodeState]) -> int:
@@ -334,6 +352,15 @@ def playlist_props(owned: int, busy: bool = False, result=None, error: bool = Fa
     return {ids.PL_STATE: st, ids.PL_NOTE: note}
 
 
+def playlist_done_text(result) -> str:
+    """The notification once Save as playlist worked ("" otherwise):
+    'Playlist saved: Marvel · Release order (54 items)'."""
+    if result is None or result.outcome == "nothingOwned" or not result.playlist_id:
+        return ""
+    return "Playlist {}: {} ({} {})".format("saved" if result.outcome == "created" else "updated", result.name,
+                                            result.item_count, "item" if result.item_count == 1 else "items")
+
+
 # -- the home window ----------------------------------------------------------------------
 
 
@@ -522,7 +549,7 @@ def detail(node: NodeState, state: Optional[PathState], manifest: Dict[str, Any]
     if eps_text(node):
         # The bar's text says it all ("2 of 6 episodes watched"); the status
         # line above it would only repeat it.
-        p[ids.D_EPSTEXT] = "{} of {} episodes watched".format(node.episodes.watched, node.episodes.owned)
+        p[ids.D_EPSTEXT] = detail_eps_text(node)
         p[ids.D_STATUSLINE] = ""
         p[ids.D_EPSFILL] = "1" if eps_percent(node) > 0 else ""
     faces = [face(ch, node, manifest, art) for ch in node.introduces]

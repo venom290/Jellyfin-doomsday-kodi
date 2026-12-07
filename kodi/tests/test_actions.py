@@ -18,8 +18,8 @@ def ids(lst):
 def test_owned_movie():
     acts = A.title_actions(node("owned"), in_library=True)
     assert ids(acts) == [A.PLAY, A.ROUTE_FROM_HERE, A.MARK_WATCHED, A.OPEN_IN_LIBRARY, A.DETAILS, A.OPTIONS]
-    assert A.labels(acts) == ["Play", "Play route from here", "Mark watched", "Open in Kodi library", "Details",
-                              "More options…"]
+    assert A.labels(acts) == ["Watch", "Play route from here", "Mark watched", "Open in Kodi library", "Details",
+                              "Options…"]
 
 
 def test_movie_in_progress():

@@ -16,6 +16,7 @@ from doomsday import widgets as w
 from doomsday.api import session as sess
 from doomsday.api.doomsday import DoomsdayApi
 from doomsday.api.http import HttpError, JellyfinClient
+from doomsday.core import countdown as cdown
 from doomsday.core.models import Episodes, Finale, NodeState, PackSummary, PathState, Progress, RouteSummary
 from doomsday.kodi import util
 from doomsday.playback import jf4k
@@ -98,30 +99,60 @@ def test_pack_choice():
 
 # -- countdown wording -------------------------------------------------------------------
 
-def test_countdown_text_counts_calendar_days():
+def test_countdown_counts_whole_days_as_the_map_does():
+    # UX-10: at 20:50 on Dec 7 the map's ticker says 10 DAYS (whole days, floored).
     title, rel = "Avengers: Doomsday", "2026-12-18"
-    assert w.countdown_text(title, rel, dt.date(2026, 12, 7)) == "11 days until Avengers: Doomsday"
-    assert w.countdown_text(title, rel, dt.date(2026, 12, 17)) == "1 day until Avengers: Doomsday"
-    assert w.countdown_text(title, rel, dt.date(2026, 12, 18)) == "Avengers: Doomsday is out now"
+    at = dt.datetime(2026, 12, 7, 20, 50)
+    assert w.days_left(rel, at) == cdown.days_until(rel, at.timestamp()) == 10
+    assert w.countdown_text(title, rel, at) == "10 days until Avengers: Doomsday"
+    assert w.countdown_text(title, rel, dt.datetime(2026, 12, 7, 0, 30)) == "10 days until Avengers: Doomsday"
+    assert w.countdown_text(title, rel, dt.datetime(2026, 12, 16, 9)) == "1 day until Avengers: Doomsday"
+    # The last day: no whole day left, but not out yet.
+    assert w.days_left(rel, dt.datetime(2026, 12, 17, 23, 59)) == 0
+    assert w.countdown_text(title, rel, dt.datetime(2026, 12, 17, 0, 1)) == "Avengers: Doomsday is out tomorrow"
+    assert w.countdown_text(title, rel, dt.datetime(2026, 12, 18, 0, 0)) == "Avengers: Doomsday is out now"
+    assert w.days_left(rel, dt.datetime(2026, 12, 18, 0, 0)) == -1
     assert w.countdown_text(title, rel, dt.date(2027, 3, 1)) == "Avengers: Doomsday is out now"
-    assert w.countdown_text(title, "soon", dt.date(2026, 12, 7)) == ""
+    assert w.countdown_text(title, "soon", at) == ""
+
+
+def test_countdown_props_keep_the_last_day_apart_from_release_day():
+    rel = "2026-12-18"
+    assert w.countdown_props(rel, dt.datetime(2026, 12, 7, 20, 50)) == {
+        "Doomsday.Countdown": "10", "Doomsday.Released": "false"}
+    assert w.countdown_props(rel, dt.datetime(2026, 12, 17, 9)) == {
+        "Doomsday.Countdown": "0", "Doomsday.Released": "false"}
+    assert w.countdown_props(rel, dt.datetime(2026, 12, 18, 0, 0)) == {
+        "Doomsday.Countdown": "0", "Doomsday.Released": "true"}
+
+
+def test_a_date_counts_as_that_day():
+    rel = "2026-12-18"
+    assert w.days_left(rel, dt.date(2026, 12, 6)) == 11
+    assert w.days_left(rel, dt.date(2026, 12, 17)) == 0
+    assert w.days_left(rel, dt.date(2026, 12, 18)) == -1
+    # Today's date is now, so a widget agrees with the map to the second.
+    today = dt.date.today()
+    rel_today = (today + dt.timedelta(days=30)).isoformat()
+    assert w.days_left(rel_today, today) == cdown.days_until(rel_today)
 
 
 def test_countdown_label_puts_the_title_first():
     title, rel = "Avengers: Doomsday", "2026-12-18"
-    assert w.countdown_label(title, rel, dt.date(2026, 12, 7)) == "Avengers: Doomsday in 11 days"
-    assert w.countdown_label(title, rel, dt.date(2026, 12, 17)) == "Avengers: Doomsday in 1 day"
+    assert w.countdown_label(title, rel, dt.datetime(2026, 12, 7, 20, 50)) == "Avengers: Doomsday in 10 days"
+    assert w.countdown_label(title, rel, dt.datetime(2026, 12, 16, 9)) == "Avengers: Doomsday in 1 day"
+    assert w.countdown_label(title, rel, dt.datetime(2026, 12, 17, 9)) == "Avengers: Doomsday tomorrow"
     assert w.countdown_label(title, rel, dt.date(2026, 12, 18)) == "Avengers: Doomsday: out now"
     assert w.countdown_label(title, "soon", dt.date(2026, 12, 7)) == ""
 
 
 def test_notification_text():
-    rel, day = "2026-12-18", dt.date(2026, 12, 7)
+    rel, day = "2026-12-18", dt.datetime(2026, 12, 7, 20, 50)
     assert w.notification_text("Avengers: Doomsday", rel, day, "Guardians of the Galaxy") == \
-        "11 days until Avengers: Doomsday · Up next: Guardians of the Galaxy"
+        "10 days until Avengers: Doomsday · Up next: Guardians of the Galaxy"
     assert w.notification_text("Avengers: Doomsday", rel, dt.date(2026, 12, 18), "Loki") == \
         "Avengers: Doomsday is out now · Up next: Loki"
-    assert w.notification_text("Avengers: Doomsday", rel, day) == "11 days until Avengers: Doomsday"
+    assert w.notification_text("Avengers: Doomsday", rel, day) == "10 days until Avengers: Doomsday"
     assert w.notification_text("", "", day, "Loki") == "Up next: Loki"
 
 
@@ -661,8 +692,8 @@ def test_entries_carry_art_and_info():
     assert b.plot == "Phase One · Up next" and b.playable and b.info["mediatype"] == "movie"
     assert not c_.playable and "/Doomsday/api/art/poster/movie/7" in c_.art["poster"]
     assert d.info["mediatype"] == "tvshow" and d.props["WatchedEpisodes"] == "2" and d.props["TotalEpisodes"] == "6"
-    cd = w.list_entries(data, w.COUNTDOWN, dt.date(2026, 12, 7), 10)
-    assert [e.label for e in cd] == ["Avengers: Doomsday in 11 days"] and cd[0].info["title"] == cd[0].label
+    cd = w.list_entries(data, w.COUNTDOWN, dt.datetime(2026, 12, 7, 20, 50), 10)
+    assert [e.label for e in cd] == ["Avengers: Doomsday in 10 days"] and cd[0].info["title"] == cd[0].label
     assert cd[0].art["fanart"] == "http://srv/Doomsday/api/art/tmdb/f.jpg" and cd[0].plot.startswith("Dec 18, 2026")
     assert cd[0].url == w.open_url() and not cd[0].playable
 

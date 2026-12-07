@@ -153,35 +153,45 @@ def pick_pack(packs: Sequence[PackSummary], wanted: str = DEFAULT_PACK) -> Optio
 
 
 def days_left(release_date: str, today: _dt.date) -> int:
-    """Calendar days from today to the release date (0 on the day, negative after)."""
-    return (cdown.parse_date(release_date) - today).days
+    """Whole days left, counted as the map counts them (countdown.days_until,
+    floored): 10 on Dec 7 for a Dec 18 release. 0 on the last day before it,
+    -1 from the release date on. `today` is a date (today's date stands for
+    now) or a datetime (countdown.moment)."""
+    now = cdown.moment(today)
+    if cdown.released(release_date, now):
+        return -1
+    return cdown.days_until(release_date, now)
 
 
 def countdown_label(title: str, release_date: str, today: _dt.date) -> str:
-    """The countdown as a list item: 'Avengers: Doomsday in 11 days', '… out now'.
-    Title first and short, so it reads like the other items and fits a widget."""
+    """The countdown as a list item: 'Avengers: Doomsday in 10 days', '… tomorrow',
+    '…: out now'. Title first and short, so it reads like the other items and fits a widget."""
     try:
         n = days_left(release_date, today)
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, OverflowError):
         return ""
-    if n <= 0:
+    if n < 0:
         return "{}: out now".format(title)
+    if n == 0:
+        return "{} tomorrow".format(title)
     return "{} in {} day{}".format(title, n, "" if n == 1 else "s")
 
 
 def countdown_text(title: str, release_date: str, today: _dt.date) -> str:
-    """'11 days until Avengers: Doomsday', '1 day until …', '… is out now'."""
+    """'10 days until Avengers: Doomsday', '1 day until …', '… is out tomorrow', '… is out now'."""
     try:
         n = days_left(release_date, today)
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, OverflowError):
         return ""
-    if n <= 0:
+    if n < 0:
         return "{} is out now".format(title)
+    if n == 0:
+        return "{} is out tomorrow".format(title)
     return "{} day{} until {}".format(n, "" if n == 1 else "s", title)
 
 
 def notification_text(title: str, release_date: str, today: _dt.date, up_next: str = "") -> str:
-    """'11 days until Avengers: Doomsday · Up next: Guardians of the Galaxy'."""
+    """'10 days until Avengers: Doomsday · Up next: Guardians of the Galaxy'."""
     bits = [countdown_text(title, release_date, today) if title else "",
             "Up next: " + up_next if up_next else ""]
     return " · ".join(b for b in bits if b)
@@ -602,7 +612,14 @@ def countdown_entry(data: Data, today: _dt.date) -> Optional[Entry]:
     plot = " · ".join(b for b in (when, "Up next: " + nu.title if nu else "") if b)
     return Entry(label=text, url=open_url(), plot=plot, art=finale_art(data),
                  info={"title": text, "mediatype": "video"},
-                 props={"Doomsday.Countdown": str(max(0, days_left(fin.release_date, today)))})
+                 props=countdown_props(fin.release_date, today))
+
+
+def countdown_props(release_date: str, today: _dt.date) -> Dict[str, str]:
+    """For skins: Doomsday.Countdown is the whole days left, as the map counts them
+    (0 on the last day before release); Doomsday.Released is "true" from release day."""
+    n = days_left(release_date, today)
+    return {"Doomsday.Countdown": str(max(0, n)), "Doomsday.Released": "true" if n < 0 else "false"}
 
 
 def list_plot(state: Optional[PathState], which: str, count: int) -> str:

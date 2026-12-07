@@ -294,11 +294,13 @@ class Skin:
 
     def faces_list(self, parent, cid, x, y, w, h, item_h, with_label2: bool, up=None, down=None,
                    visible=None) -> ET.Element:
-        """Horizontal list of character portraits (items added from Python)."""
+        """Horizontal list of character portraits (items added from Python).
+        Left on the first face and Right on the last do nothing: a container
+        without onleft/onright wraps around in Kodi."""
         lst = ctl(parent, "list", cid, x, y, w, h, visible)
         sub(lst, "orientation", "horizontal")
         sub(lst, "scrolltime", 200, tween="cubic", easing="out")
-        nav(lst, up=up, down=down)
+        nav(lst, up=up, down=down, left="noop", right="noop")
         for focused in (False, True):
             lay = sub(lst, "focusedlayout" if focused else "itemlayout", width=FACE_ITEM_W, height=item_h)
             self.face_item(lay, cid, focused, with_label2)
@@ -341,7 +343,7 @@ class Skin:
         if with_label2:
             # Debut title: one fixed row below room for a two-line name, so a
             # name like THUNDERBOLT ROSS neither crowds nor pushes it.
-            label(lay, "$INFO[ListItem.Label2]", 6, ny - ncap + name_h + 4, FACE_ITEM_W - 12, 34, "font12", DIM,
+            label(lay, "$INFO[ListItem.Label2]", 6, ny - ncap + name_h + 4, FACE_ITEM_W - 12, 34, "font12", MUTED,
                   "center", "center")
 
     def write(self, root: ET.Element, name: str) -> None:
@@ -923,12 +925,11 @@ class Detail:
         eps = ctl(g, "progress", ids.D_EPS, cx0, ey, 360, 6, both(has_eps, has_fill))
         sub(eps, "texturebg", WHITE_TEX, colordiffuse="14FFFFFF")
         sub(eps, "midtexture", WHITE_TEX, colordiffuse=AMBER)
-        label(g, info(ids.D_EPSTEXT), cx0 + 380, ey - 17, 600, 40, "font13", FG, "left", "center", has_eps)
+        label(g, info(ids.D_EPSTEXT), cx0 + 380, ey - 17, colw - 380, 40, "font13", FG, "left", "center", has_eps)
         row = grouplist(g, ids.D_BUTTONS, cx0, my + 104, colw, BTN_H, gap=14)
         play_keys = [("btn_resume", eq(ids.D_PLAY_LABEL, "resume")), ("btn_again", eq(ids.D_PLAY_LABEL, "again")),
                      ("btn_watch", eq(ids.D_PLAY_LABEL, "watch"))]
         faces = eq(ids.D_INTRO, 1)
-        down = ids.D_FACES
         owned = full(ids.D_PLAY_LABEL)
         order = [ids.D_PLAY, ids.D_EPISODES, ids.D_PLAYROUTE, ids.D_MORE, ids.D_CLOSE]
 
@@ -938,20 +939,21 @@ class Detail:
 
         b = s.btn(row, ids.D_PLAY, s.btn_width([k for k, _ in play_keys], icon=True), play_keys, primary=True,
                   icon=True, visible=owned)
-        nav(b, down=down, **side(ids.D_PLAY))
+        nav(b, **side(ids.D_PLAY))
         b = s.btn(row, ids.D_EPISODES, s.btn_width(["btn_episodes"]), [("btn_episodes", None)],
                   visible=eq(ids.D_TV, 1))
-        nav(b, down=down, **side(ids.D_EPISODES))
+        nav(b, **side(ids.D_EPISODES))
         b = s.btn(row, ids.D_PLAYROUTE, s.btn_width(["btn_routehere"]), [("btn_routehere", None)], visible=owned)
-        nav(b, down=down, **side(ids.D_PLAYROUTE))
+        nav(b, **side(ids.D_PLAYROUTE))
         b = s.btn(row, ids.D_MORE, s.btn_width(["btn_options"]), [("btn_options", None)], visible=owned)
-        nav(b, down=down, **side(ids.D_MORE))
+        nav(b, **side(ids.D_MORE))
         b = s.btn(row, ids.D_CLOSE, s.btn_width(["btn_close"]), [("btn_close", None)])
-        nav(b, down=down, **side(ids.D_CLOSE))
+        nav(b, **side(ids.D_CLOSE))
         widest = (s.btn_width([k for k, _ in play_keys], icon=True) + s.btn_width(["btn_episodes"])
                   + s.btn_width(["btn_routehere"]) + s.btn_width(["btn_options"]) + s.btn_width(["btn_close"]) + 4 * 14)
         assert widest <= colw, "detail buttons need {} px, the column has {}".format(widest, colw)
-        # Characters introduced.
+        # Characters introduced: not focusable (no control navigates to it).
+        # Every one of them debuts in this title, so there is nothing to open.
         s.word(g, "introducing", pxp, 566, MUTED, faces)
         s.faces_list(g, ids.D_FACES, pxp - 30, 590, self.SW - 2 * pxp + 60, 224, 224, False, up=ids.D_BUTTONS,
                      visible=faces)

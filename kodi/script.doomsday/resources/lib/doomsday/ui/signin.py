@@ -295,7 +295,7 @@ def _choose_method(client: JellyfinClient, info: Dict[str, Any]) -> Optional[ses
     with busy():
         qc_on = quick_connect_enabled(client)
     items = ["Quick Connect: approve a code from your phone" if qc_on else "Quick Connect (turned off on this server)",
-             "Username and password"]
+             "User name and password"]
     while True:
         choice = dlg.select("Sign in to {}".format(name), items)
         if choice < 0:
@@ -303,7 +303,7 @@ def _choose_method(client: JellyfinClient, info: Dict[str, Any]) -> Optional[ses
         if choice == 0:
             if not qc_on:
                 dlg.ok(HEADING, "Quick Connect is turned off on {}. An administrator can turn it on in the "
-                                "Dashboard under General > Quick Connect. Or sign in with your username and "
+                                "Dashboard under General > Quick Connect. Or sign in with your user name and "
                                 "password.".format(name))
                 continue
             s = _quick_connect(client, info)
@@ -328,7 +328,7 @@ def _quick_connect(client: JellyfinClient, info: Dict[str, Any]) -> Optional[ses
             code = qc.initiate()
     except HttpError as e:
         if e.unauthorized:
-            dlg.ok(HEADING, "Quick Connect is turned off on this server. Sign in with your username and password.")
+            dlg.ok(HEADING, "Quick Connect is turned off on this server. Sign in with your user name and password.")
         else:
             dlg.ok(HEADING, "Quick Connect didn't start. " + problem(e, client.base_url))
         return None

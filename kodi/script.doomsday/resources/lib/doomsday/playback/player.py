@@ -268,14 +268,15 @@ class RouteResult:
     """What play_route queued: `started` (entries in the playlist, in order),
     `skipped` (count of videos Kodi can't play), `more` (stopped at the cap)."""
 
-    def __init__(self, started: List[rq.Entry], skipped: int, more: bool):
+    def __init__(self, started: List[rq.Entry], skipped: int, more: bool, skip_watched: bool = False):
         self.started = started
         self.skipped = skipped
         self.more = more
+        self.skip_watched = skip_watched
 
     @property
     def summary(self) -> str:
-        return rq.summary(self.started, self.skipped, self.more)
+        return rq.summary(self.started, self.skipped, self.more, self.skip_watched)
 
 
 def _played(e: Dict[str, Any]) -> bool:
@@ -314,7 +315,7 @@ class Playback:
             resume = False
         try:
             if node.type == "tv":
-                eps = self.app.api.episodes(node.item_id, self.app.session.user_id)
+                eps = self._episodes(node)
                 ep = next_episode(eps, node.seasons)
                 if from_start:
                     ordered = episode_list(eps, node.seasons)
@@ -328,14 +329,15 @@ class Playback:
             self._server_problem(node, e)
             return False
 
-    def choose_episode(self, node: NodeState) -> bool:
-        """Pick an episode of the node's seasons, then play it."""
+    def choose_episode(self, node: NodeState) -> Optional[bool]:
+        """Pick an episode of the node's seasons, then play it. False if
+        nothing started, None if the user backed out of the list."""
         if not self._playable(node):
             return False
         if node.type != "tv":
             return self.play(node)
         try:
-            eps = episode_list(self.app.api.episodes(node.item_id, self.app.session.user_id), node.seasons)
+            eps = episode_list(self._episodes(node), node.seasons)
         except HttpError as e:
             self._server_problem(node, e)
             return False
@@ -363,7 +365,7 @@ class Playback:
             heading += " · Season " + ", ".join(str(s) for s in node.seasons)
         i = xbmcgui.Dialog().select(heading, items, preselect=pre, useDetails=True)
         if i < 0:
-            return False
+            return None
         e = eps[i]
         if not e.get("Id"):
             return False
@@ -451,7 +453,7 @@ class Playback:
         util.log("route queue from {}: {} added, {} not playable, {} refused by Kodi{}".format(
             start_key, len(started), len(q.skipped), failed, " (capped)" if q.more else ""))
         util.debug("route queue: " + ", ".join(e.label for e in started))
-        result = RouteResult(started, len(q.skipped) + failed, q.more)
+        result = RouteResult(started, len(q.skipped) + failed, q.more, skip_watched)
         if not started:
             return result
         self._seek = None
@@ -510,6 +512,15 @@ class Playback:
             self._player = None
 
     # -- playing ----------------------------------------------------------------
+
+    def _episodes(self, node: NodeState) -> List[Dict[str, Any]]:
+        """The series' episodes from the server, under Kodi's busy spinner
+        (a slow server would otherwise make the press look ignored)."""
+        xbmc.executebuiltin("ActivateWindow(busydialognocancel)")
+        try:
+            return self.app.api.episodes(node.item_id, self.app.session.user_id)
+        finally:
+            xbmc.executebuiltin("Dialog.Close(busydialognocancel)")
 
     def _playable(self, node: Optional[NodeState]) -> bool:
         if node is None:

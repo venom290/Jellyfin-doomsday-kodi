@@ -18,12 +18,14 @@ import xbmc
 import xbmcgui
 
 from ..api import library
+from ..api.doomsday import next_episode
 from ..api.http import HttpError
 from ..core import countdown as cdown
 from ..core import logic
 from ..core.models import OWNED, NodeState, PackSummary, PathState
 from ..kodi import util
 from . import actions, bind, detail, ids
+from .signin import ask
 
 BACK_ACTIONS = (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK)
 MOVE_ACTIONS = tuple(getattr(xbmcgui, a, -1) for a in (
@@ -456,11 +458,37 @@ class HomeWindow(xbmcgui.WindowXML):
         elif action == actions.OPTIONS:
             self._options()
 
-    def _detail(self, node: NodeState) -> None:
-        model = bind.detail(node, self.state, self.ctx.manifest, self.ctx.app.api)
-        choice = detail.show(model, self._actions(node, in_detail=True))
-        if choice:
-            self._do(node, choice)
+    def _detail(self, node: NodeState) -> bool:
+        """The title's sheet; carries out what was chosen there. False when the
+        sheet was closed without a choice. Back from its episode list opens
+        the sheet again."""
+        focus = 0
+        while True:
+            model = bind.detail(node, self.state, self.ctx.manifest, self.ctx.app.api)
+            choice = detail.show(model, self._actions(node, in_detail=True), self._next_episode_job(node, model),
+                                 focus)
+            if not choice:
+                return False
+            if choice == actions.CHOOSE_EPISODE and self._play(node, episodes=True) is None:
+                focus = ids.D_EPISODES
+                continue
+            if choice != actions.CHOOSE_EPISODE:
+                self._do(node, choice)
+            return True
+
+    def _next_episode_job(self, node: NodeState, model: bind.DetailModel) -> Optional[Callable[[], Dict[str, str]]]:
+        """For a series with episodes left: work for the sheet to run once it is
+        open, adding the episode WATCH plays to its episode line."""
+        eps = node.episodes
+        if not (node.type == "tv" and node.owned and model.props.get(ids.D_EPSTEXT) and eps
+                and eps.watched < eps.owned):
+            return None
+        app = self.ctx.app
+
+        def job() -> Dict[str, str]:
+            ep = next_episode(app.api.episodes(node.item_id, app.session.user_id), node.seasons)
+            return {ids.D_EPSTEXT: bind.detail_eps_text(node, ep)}
+        return job
 
     def _in_library(self, node: NodeState) -> bool:
         """Jellyfin for Kodi synced the title into Kodi's library (read-only lookup)."""
@@ -473,19 +501,20 @@ class HomeWindow(xbmcgui.WindowXML):
             util.log("library lookup failed: {!r}".format(e), xbmc.LOGWARNING)
             return False
 
-    def _play(self, node: NodeState, episodes: bool = False, from_start: bool = False) -> None:
+    def _play(self, node: NodeState, episodes: bool = False, from_start: bool = False) -> Optional[bool]:
+        """True if playback started, None if the user backed out of the episode list."""
         pb = self.ctx.playback
         if pb is None:
             util.notify("Playback isn’t available in this build.")
-            return
+            return False
         try:
             if episodes:
-                pb.choose_episode(node)
-            else:
-                pb.play(node, resume=True, from_start=from_start)
+                return pb.choose_episode(node)
+            return pb.play(node, resume=True, from_start=from_start)
         except Exception as e:
             util.log("playback failed for {}: {!r}".format(node.key, e), xbmc.LOGERROR)
             util.notify("Couldn’t start {}.".format(node.title), icon=xbmcgui.NOTIFICATION_ERROR)
+            return False
 
     def _play_route(self, node: Optional[NodeState] = None) -> None:
         """PLAY ROUTE (node None): from the up-next title, leaving out what is
@@ -546,8 +575,9 @@ class HomeWindow(xbmcgui.WindowXML):
                                                           "watched" if watched else "unwatched"))
                     self._spawn(lambda: self.refresh(silent=True), "refresh")
                     return
-                if not xbmcgui.Dialog().yesno("Doomsday", library.confirm_text(node, len(targets), watched),
-                                              nolabel="Cancel", yeslabel="Mark"):
+                # Opens on Mark: the user has just chosen this action.
+                if not ask("Doomsday", library.confirm_text(node, len(targets), watched),
+                           nolabel="Cancel", yeslabel="Mark"):
                     return
                 item_ids = [str(e["Id"]) for e in targets]
             else:
@@ -637,12 +667,15 @@ class HomeWindow(xbmcgui.WindowXML):
         try:
             when = "In theaters " + cdown.format_date(fin.release_date)
             days = cdown.days_until(fin.release_date)
+            out = cdown.released(fin.release_date)
         except (AttributeError, TypeError, ValueError):  # no date yet (or null)
-            when, days = "", None
+            when, days, out = "", None, False
         if days is None:
             line = "Release date not announced yet."
+        elif days > 0:
+            line = "{} {} to go.".format(days, "day" if days == 1 else "days")
         else:
-            line = "{} {} to go.".format(days, "day" if days == 1 else "days") if days > 0 else "Out now."
+            line = "Out now." if out else "Out tomorrow."
         text = "{}[CR]{}".format(when, line) if when else line
         node = self._finale_node()
         if node is not None and self.ctx.playback is not None:
@@ -755,32 +788,41 @@ class HomeWindow(xbmcgui.WindowXML):
                 self._pl_busy = False
             if not self._stop.is_set():
                 self._show_playlist()
+                done = bind.playlist_done_text(self._pl_result) if not self._pl_error else ""
+                if done:
+                    util.notify(done, 5000)
         self._spawn(work, "playlist")
 
     # -- options -----------------------------------------------------------------------
 
     def _options(self) -> None:
         missing = logic.missing(self.state)
-        items = ["Refresh", "Missing titles ({})".format(len(missing)), "Connection check",
-                 "Check for a new build", "Sign out"]
-        i = xbmcgui.Dialog().select("Doomsday", items)
-        if i == 0:
+        menu = [("refresh", "Refresh"), ("missing", "Not in your library ({})".format(len(missing))),
+                ("check", "Connection check"), ("update", "Check for a new build"), ("settings", "Settings"),
+                ("signout", "Sign out")]
+        i = xbmcgui.Dialog().select(actions.OPTIONS_HEADING, [label for _, label in menu])
+        choice = menu[i][0] if 0 <= i < len(menu) else None
+        if choice == "refresh":
             with busy():
                 ok = self.refresh(silent=False)
             if ok:
                 util.notify("Up to date.", 2000)
-        elif i == 1:
+        elif choice == "missing":
             self._missing(missing)
-        elif i == 2:
+        elif choice == "check":
             from . import check
             check.run()
-        elif i == 3:
+        elif choice == "update":
             from . import updates
             updates.check_now()
-        elif i == 4:
+        elif choice == "settings":
+            xbmc.executebuiltin("Addon.OpenSettings({})".format(util.ADDON_ID))
+        elif choice == "signout":
             self._sign_out()
 
     def _missing(self, missing: List[NodeState]) -> None:
+        """The titles not in the library; closing a title's sheet comes back
+        to the list, on the same row."""
         if not missing:
             xbmcgui.Dialog().ok("Doomsday", "Everything on this route is in your library.")
             return
@@ -789,9 +831,12 @@ class HomeWindow(xbmcgui.WindowXML):
             li = xbmcgui.ListItem(label=n.title, label2="{}{}".format(n.year, " · Series" if n.type == "tv" else ""))
             li.setArt({"thumb": self.ctx.app.api.poster(n, bind.POSTER_W)})
             items.append(li)
-        i = xbmcgui.Dialog().select("Not in your library yet", items, useDetails=True)
-        if 0 <= i < len(missing):
-            self._detail(missing[i])
+        at = 0
+        while True:
+            i = xbmcgui.Dialog().select("Not in your library yet", items, preselect=at, useDetails=True)
+            if not 0 <= i < len(missing) or self._detail(missing[i]):
+                return
+            at = i
 
     def _sign_out(self) -> None:
         s = self.ctx.app.session

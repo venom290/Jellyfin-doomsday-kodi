@@ -60,6 +60,26 @@ The first time it runs, Doomsday tries the following in order:
 - the *Jellyfin for Kodi* sign-in;
 - otherwise, its own sign-in, by Quick Connect code or by username and password.
 
+## Remote
+
+The 2019 SHIELD remote has no Info, Page or Channel buttons, so a few things in Doomsday are on long presses. On the map:
+
+| Button | Does |
+|---|---|
+| D-pad | Moves around. Down from the route tabs goes straight to the title that's up next. Left and Right on a title jump to the previous or next chapter. |
+| OK | Opens the focused title's details, or presses the focused button. |
+| Hold OK | The focused title's actions: Watch, Choose episode, Play route from here, Mark watched and more. Anywhere else it opens the options. |
+| ⏯ Play/Pause | Watches the focused title, from where you stopped. |
+| Hold ⏯ | Opens the focused title's details. |
+| ⏪ ⏩ Rewind, Fast forward | Jump to the previous or next chapter. Past the last chapter, ⏩ goes to the finale. |
+| Back | Goes back to the route tabs. On the tabs or at the top, it closes Doomsday. |
+
+While a video plays, ⏯ ⏪ ⏩ control the video as usual.
+
+Nothing depends on a long press. Everything under *hold OK* is also under **MORE** in a title's details, and the options (Refresh, Not in your library, Connection check, Check for a new build, Settings, Sign out) are the **MORE** button next to the route tabs.
+
+The **≡** button does nothing in Kodi at first, because the SHIELD uses it for its own settings. To use it in Kodi, go to the SHIELD's *Settings → Remotes & Accessories → Customize Settings button* and set it to the app's menu. In Doomsday it then works like holding OK.
+
 ## Doomsday on your home screen
 
 Doomsday comes as two add-ons. Kodi installs and updates both together.
@@ -117,11 +137,12 @@ Menu names differ between skins and versions. These are the usual routes:
 | `plugin://plugin.video.doomsday/?list=continue` | Continue watching: titles you have started |
 | `plugin://plugin.video.doomsday/?list=next` | Next on the route: the titles you own that come after Up next and that you haven't finished |
 | `plugin://plugin.video.doomsday/?list=missing` | Not in your library: titles on the route that Jellyfin doesn't have |
-| `plugin://plugin.video.doomsday/?list=countdown` | The countdown, for example "Avengers: Doomsday in 11 days" |
+| `plugin://plugin.video.doomsday/?list=countdown` | The countdown, for example "Avengers: Doomsday in 10 days" |
 | `plugin://plugin.video.doomsday/?list=route&route=release` | A whole route, in order. The route ids are `release`, `chronological` and `essentials` (*Road to Doomsday*) |
 
 - The lists follow the route set under *Settings → Home screen → Route for widgets*. By default that is the route you last opened in Doomsday.
 - To give one widget its own route, add `&route=<id>`, for example `plugin://plugin.video.doomsday/?list=upnext&route=chronological`.
+- For skin makers, the countdown item has two properties. `ListItem.Property(Doomsday.Countdown)` is the number of whole days left, counted the same way as the map, and is 0 on the last day. `ListItem.Property(Doomsday.Released)` is `true` from release day.
 - If a skin won't take `?` in a widget path, use `plugin://plugin.video.doomsday/widget/upnext` (and so on) instead.
 - Widgets set up before Doomsday Lists existed use `plugin://script.doomsday/...` paths, which no longer work. Change `script.doomsday` to `plugin.video.doomsday` in them, or add them again from *Video add-ons → Doomsday Lists*.
 

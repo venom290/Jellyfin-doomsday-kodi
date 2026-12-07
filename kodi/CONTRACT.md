@@ -215,9 +215,11 @@ at (156, 96); `ch_<slug>` title (fg) below; facts at y 312: the route's
 (`ListItem.Art(thumb)`, mask_circle; dimmed `FF6E6E6E` when unmet, `FF464646`
 when locked), initials label under it, ring (red if met, line otherwise), name
 image `ListItem.Art(name)` (fg if met, muted if unmet, dim if locked; label
-fallback), debut title `ListItem.Label2` (font12, dim) on one fixed row below
+fallback), debut title `ListItem.Label2` (font12, muted) on one fixed row below
 the room for a two-line name, so the row lines up. Focused item (list
-focused): zoom 108 + white ring. If the
+focused): zoom 108 + white ring. Every faces list has `<onleft>` and
+`<onright>` set to `noop`, so Left on the first face and Right on the last
+do nothing (a Kodi container with no onleft/onright wraps around). If the
 chapter has no debuts, chapter_button(c) (invisible, panel-sized, white
 border when focused) is the focus target instead.
 
@@ -266,20 +268,25 @@ amber, owned/missing muted; when `d.next`: red "CONTINUE WATCHING" / "UP
 NEXT"), title image `d.title` (the 960×230 hero title at 80%) or label, meta
 `d.meta`, then one row that holds either `d.statusline` (font13) or, for a
 series, the episode bar: D_EPS 360×6 (amber, only when `d.epsfill` = 1; a 0%
-track image otherwise) with `d.eps` beside it ("2 of 6 episodes watched").
-`d.statusline` is empty whenever `d.eps` is set, so the text is never shown
+track image otherwise) with `d.eps` beside it ("2 of 6 episodes watched"; for
+a series with episodes left, Python adds the episode WATCH plays once it has
+fetched the list after the sheet opened: "2 of 6 episodes watched · next: S1
+E3"). `d.statusline` is empty whenever `d.eps` is set, so the text is never shown
 twice. Buttons in D_BUTTONS (200) at a fixed y: D_PLAY (label by `d.play`,
 hidden when empty), D_EPISODES (when `d.tv`), D_PLAYROUTE (204,
 `btn_routehere`, owned only), D_MORE (206, `btn_options` "MORE", owned only),
 D_CLOSE; left/right in that order, hidden ones skipped. The generator asserts
 the widest row (WATCH AGAIN + EPISODES + PLAY ROUTE FROM HERE + MORE + CLOSE)
 fits the column. D_FACES list (chapter face layout without the debut title,
-224 high) when `d.intro`. Default focus: D_BUTTONS (its first visible button).
+224 high) when `d.intro`; it is only to look at: the buttons have no
+`<ondown>`, so it never takes the focus (every face in it debuts in this
+title, so there is nothing to open). Default focus: D_BUTTONS (its first visible button).
 Setting the properties before `doModal()` lets that default land on D_PLAY
 without a focus change after the dialog opens. `detail.show()` returns the
 chosen action id (ui/actions.py: `play`, `episodes`, `route`, or anything from
 MORE's list), or None for Close/Back. MORE (and the context-menu key in the
-dialog) opens the title's action list over the sheet.
+dialog) opens the title's action list over the sheet. Back from the episode
+list (EPISODES, or Choose episode in MORE) opens the sheet again.
 
 ## Runtime behaviour (Python)
 
@@ -291,17 +298,23 @@ dialog) opens the title's action list over the sheet.
   face items open the detail dialog; BTN_ONMAP focuses the up-next stop; tabs
   switch route (close this window, open the other route's XML); BTN_PLAYROUTE
   plays the route (below); BTN_PLAYLIST saves the route as a Jellyfin
-  playlist; BTN_OPTIONS opens the options menu (refresh, missing titles,
-  connection check, check for a new build, sign out).
+  playlist (a notification confirms it: "Playlist saved: … (54 items)");
+  BTN_OPTIONS opens the options menu, headed "Options": Refresh, Not in your
+  library (N), Connection check, Check for a new build, Settings
+  (`Addon.OpenSettings(script.doomsday)`), Sign out. Closing a title's sheet
+  opened from the Not in your library list returns to the list, on that row.
 - Title action list (context-menu key on a stop, a face or the hero buttons;
   MORE in the detail dialog), in this order,
-  each only when it applies (ui/actions.py): Resume / Play / Watch again; Play
+  each only when it applies (ui/actions.py): Resume / Watch / Watch again
+  (the buttons' words); Play
   from the beginning (in progress); Choose episode (series); Play route from
   here; Mark watched (not watched); Mark unwatched (watched or in progress);
   Open in Kodi library (Jellyfin for Kodi synced it); Details (not in the
-  detail dialog); More options… (the options menu). Playing needs an owned
-  title; a missing one gets Details and More options… only. The context-menu
+  detail dialog); Options… (the options menu). Playing needs an owned
+  title; a missing one gets Details and Options… only. The context-menu
   key anywhere else opens the options menu.
+- Playing a series, and Choose episode, fetch its episodes under Kodi's busy
+  spinner.
 - Play route (F22): Kodi's video playlist (id 1) is cleared and filled with
   `Playlist.Add {"movieid"}` / `{"episodeid"}` for titles in Kodi's library
   (jellyfin.db), in route order, then `Player.Open {"item": {"playlistid": 1,
@@ -314,14 +327,15 @@ dialog) opens the title's action list over the sheet.
   installed, else are skipped and counted. At most 50 videos. The first item
   resumes: a library item seeks to Kodi's resume point once its picture is up
   (playlists start at 0), a plugin item gets `&timestamp=`. Notification:
-  "Playing 12 titles from Guardians of the Galaxy" (+ "· N skipped, not in the
-  Kodi library yet").
+  "Playing 12 titles from up next, skipping what you’ve watched" (BTN_PLAYROUTE)
+  or "Playing 12 titles from Guardians of the Galaxy" (Play route from here),
+  + "· N skipped, not in the Kodi library yet".
 - Mark watched / unwatched (F24): `POST` / `DELETE
   /UserPlayedItems/{itemId}?userId=` on the Jellyfin server only (never Kodi's
   or Jellyfin for Kodi's files). A movie is one call; a series marks each
   episode of its seasons that changes, after a confirm ("Mark 6 episodes of
-  WandaVision season 1 watched?"). Then the route is fetched again and the
-  diff applied (focus stays).
+  WandaVision season 1 watched?", focus on Mark). Then the route is fetched
+  again and the diff applied (focus stays).
 - Open in Kodi library (F23): `VideoLibrary.Get{Movie,TVShow,Episode}Details`
   for the mapped id, then `xbmcgui.Dialog().info(ListItem)` with the details
   copied onto the item (InfoTagVideo on Kodi 20+, setInfo on 19). A series
@@ -336,20 +350,30 @@ dialog) opens the title's action list over the sheet.
 
 ### Remote keys (home window)
 
-| Key (Kodi action) | Where | Does |
-|---|---|---|
-| Select | anywhere | the focused control's click |
-| Back (`back`, `previousmenu`) | chapter header, stop, finale | focus this route's tab (the controls row) |
-| Back | hero, controls row | close Doomsday |
-| Down | controls row | the up-next stop (`dd.nextstop`), else chapter 0 |
-| Context menu (`contextmenu`) | stop, face, hero button | the title's action list |
-| Context menu | anywhere else (tabs, MORE, finale) | the options menu |
-| Info (`info`) | stop, face, hero, finale | the detail dialog (finale: its info) |
-| Play / Pause / Play-Pause (`play`, `pause`, `playpause`) | stop, face, hero, finale with an item | play that title (resume) |
-| Page Up / Channel Up / Rewind (`pageup`, `channelup`, `rewind`) | map | from a stop: its chapter header; from a header: the previous header (from chapter 0: the controls row); from the finale: the last header |
-| Page Down / Channel Down / Fast forward (`pagedown`, `channeldown`, `fastforward`) | hero, controls, map | the next chapter header (past the last: the finale) |
-| Left / Right | stop, chapter button | previous / next chapter header (the road has no sideways neighbours) |
+| Key (Kodi action) | On the 2019 SHIELD remote | Where | Does |
+|---|---|---|---|
+| Select | OK (centre of the D-pad) | anywhere | the focused control's click |
+| Back (`back`, `previousmenu`) | Back | chapter header, stop, finale | focus this route's tab (the controls row) |
+| Back | Back | hero, controls row | close Doomsday |
+| Down | D-pad | controls row | the up-next stop (`dd.nextstop`), else chapter 0 |
+| Context menu (`contextmenu`) | hold OK | stop, face, hero button | the title's action list |
+| Context menu | hold OK | anywhere else (tabs, MORE, finale) | the options menu |
+| Info (`info`) | hold ⏯ (there is no Info button) | stop, face, hero, finale | the detail dialog (finale: its info) |
+| Play / Pause / Play-Pause (`play`, `pause`, `playpause`) | ⏯ | stop, face, hero, finale with an item | play that title (resume) |
+| Page Up / Channel Up / Rewind (`pageup`, `channelup`, `rewind`) | ⏪ (no Page or Channel buttons) | map | from a stop: its chapter header; from a header: the previous header (from chapter 0: the controls row); from the finale: the last header |
+| Page Down / Channel Down / Fast forward (`pagedown`, `channeldown`, `fastforward`) | ⏩ (no Page or Channel buttons) | hero, controls, map | the next chapter header (past the last: the finale) |
+| Left / Right | D-pad | stop, chapter button | previous / next chapter header (the road has no sideways neighbours) |
 
 Play, Fast forward and Rewind are left to Kodi while a video plays
 (`Player.HasVideo`). In the detail dialog: Select on its buttons, Context menu
 = MORE, Back closes.
+
+The 2019 SHIELD remote has no Info, Page Up/Down, Channel Up/Down or number
+keys. Kodi's default keymap (`system/keymaps/keyboard.xml`) turns a long press
+of OK into Context menu (`<return mod="longpress">`) and a long press of ⏯
+into Info (`<play_pause mod="longpress">`); ⏪ ⏩ cover Page and Channel. The ≡
+button reaches Kodi only if it is set to the in-app menu in the SHIELD's
+settings (*Remotes & Accessories → Customize Settings button*); Kodi then maps
+it to Context menu. So everything in the action list must stay reachable from
+the detail sheet's MORE button, and the options menu from the controls row's
+MORE button.
