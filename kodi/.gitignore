@@ -8,3 +8,5 @@ __pycache__/
 *.pyc
 plugin.video.doomsday/icon.png
 plugin.video.doomsday/fanart.jpg
+# Temporary artwork for screenshots (kodi/dev/demo_art.py), if put here: never commit it
+dev/demo-art/

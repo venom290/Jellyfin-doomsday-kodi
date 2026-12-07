@@ -23,9 +23,23 @@ This project brings that experience to Kodi as a full-screen add-on (`script.doo
 - **No extra sign-in.** Doomsday reuses Jellyfin for Kodi's sign-in. Without it, you can sign in with Quick Connect or your password.
 - **Updates itself.** Test builds come from a Kodi repository served by this repo's GitHub Pages site. Kodi installs new builds as they are published.
 
-<img src="docs/media/demo.gif" alt="The original Doomsday web page: hero, countdown, Phase One chapter, posters along the road" width="720">
+<img src="docs/kodi/screenshots/tour.gif" alt="Doomsday in Kodi: the hero and countdown, then down the road from Loki and chapter by chapter through Phase Four and Phase Five" width="720">
 
-<sub>The original web version, which the Kodi add-on recreates.</sub>
+<sub>Doomsday in Kodi 21 with the Altus skin. The artwork is temporary, for these pictures only (see [Screenshots](#screenshots)). Here is [the original web version](docs/media/demo.gif) it recreates.</sub>
+
+## Screenshots
+
+Doomsday in Kodi 21 with the Altus skin, at 1080p, signed in to a test library: 25 of 62 titles watched, *Loki* in progress.
+
+| | |
+|---|---|
+| [![The hero: Loki (Season 1) to continue, progress, characters met and the countdown](docs/kodi/screenshots/01-map.jpg)](docs/kodi/screenshots/01-map.jpg)<br><sub>The map opens on what to watch next, with the countdown to the finale.</sub> | [![The route tabs and the Play route, Save as playlist and More buttons](docs/kodi/screenshots/02-routes.jpg)](docs/kodi/screenshots/02-routes.jpg)<br><sub>Routes: release order, chronological, or the short road to Doomsday.</sub> |
+| [![Phase Four: the characters it introduces, met ones ringed in red](docs/kodi/screenshots/03-chapter.jpg)](docs/kodi/screenshots/03-chapter.jpg)<br><sub>Each chapter introduces its characters. The ones you've met are ringed in red.</sub> | [![The road: watched titles ticked, Loki marked Continue](docs/kodi/screenshots/04-road.jpg)](docs/kodi/screenshots/04-road.jpg)<br><sub>The road: watched, in progress, ready.</sub> |
+| [![Spider-Man: No Way Home locked as not in your library](docs/kodi/screenshots/05-not-in-library.jpg)](docs/kodi/screenshots/05-not-in-library.jpg)<br><sub>Titles missing from your library are locked.</sub> | [![Loki's details: episodes watched, Resume, Episodes, Play route from here](docs/kodi/screenshots/06-details-series.jpg)](docs/kodi/screenshots/06-details-series.jpg)<br><sub>Details for a series: resume, pick an episode, or play the route from here.</sub> |
+| [![Black Widow's details: Watch, Play route from here, the characters it introduces](docs/kodi/screenshots/07-details-film.jpg)](docs/kodi/screenshots/07-details-film.jpg)<br><sub>Details for a film.</sub> | [![The title menu: Resume, Play from the beginning, Choose episode, Mark watched](docs/kodi/screenshots/08-title-menu.jpg)](docs/kodi/screenshots/08-title-menu.jpg)<br><sub>The remote's menu key on any title.</sub> |
+| [![Doomsday Lists in Kodi's Videos window: Next on the route, Hawkeye focused](docs/kodi/screenshots/09-doomsday-lists.jpg)](docs/kodi/screenshots/09-doomsday-lists.jpg)<br><sub>Doomsday Lists, for home-screen widgets.</sub> | [![Switching between the three routes](docs/kodi/screenshots/routes.gif)](docs/kodi/screenshots/routes.gif)<br><sub>Each route keeps its own progress.</sub> |
+
+The add-on ships no artwork: on your TV, posters, backdrops and faces come from your own Jellyfin server. For these pictures a stand-in server (`kodi/tools/fake_server.py --demo-art`) served temporary artwork from Wikipedia, TVmaze and TMDB, fetched by `kodi/dev/demo_art.py` into a folder outside the add-ons. It belongs to Marvel Studios and Disney and isn't in any build. Sources are listed in [docs/kodi/screenshots/CREDITS.md](docs/kodi/screenshots/CREDITS.md).
 
 ## Status
 
@@ -88,6 +102,6 @@ The rest of this repository is the Jellyfin plugin (`src/`, `web/`, `packs/`, `t
 
 - [Doomsday](https://github.com/tjklint/jellyfin-doomsday) is by [tjklint](https://github.com/tjklint): the design, the curated packs and debuts, and the server plugin this add-on depends on. If it made your rewatch better, you can [sponsor them on GitHub](https://github.com/sponsors/tjklint).
 - Display type is [Big Shoulders Display](https://fonts.google.com/specimen/Big+Shoulders+Display), under the SIL Open Font License (see `kodi/fonts/OFL.txt`).
-- No Marvel artwork ships with the add-on. Posters, logos and photos come from your own Jellyfin server.
+- No Marvel artwork ships with the add-on. Posters, logos and photos come from your own Jellyfin server. The screenshots above use temporary artwork, credited in [docs/kodi/screenshots/CREDITS.md](docs/kodi/screenshots/CREDITS.md).
 
 [GPL-3.0](LICENSE), like the original.
