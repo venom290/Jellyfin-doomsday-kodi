@@ -10,9 +10,10 @@
     python3 kodi/tools/publish_repo.py --branch kodi-dist --with-server \\
         --base-url http://192.168.1.20:8090/
 
-The branch only ever holds the built repository: each publish replaces its
-files with a fresh build and keeps the previous add-on zips there (the last
-three builds stay installable, for rollback). Creates the branch if needed.
+Each publish replaces the Kodi repository files on the branch with a fresh
+build and keeps the previous add-on zips there (the last three builds stay
+installable, for rollback). The jellyfin/ folder (the server plugin's
+repository, see publish_plugin.py) is left as it is. Creates the branch if needed.
 """
 
 import argparse
@@ -74,9 +75,14 @@ def seed_old_builds(work: str) -> None:
             shutil.copy2(os.path.join(src, f), os.path.join(dst, f))
 
 
+# Other things published on the same branch, left alone (the Jellyfin plugin
+# repository written by publish_plugin.py).
+KEEP_DIRS = {".git", "jellyfin"}
+
+
 def replace_contents(work: str, with_server: bool) -> None:
     for name in os.listdir(work):
-        if name == ".git":
+        if name in KEEP_DIRS:
             continue
         path = os.path.join(work, name)
         shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)

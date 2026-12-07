@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Build the Doomsday Jellyfin server plugin from this repository and publish it
+as a Jellyfin plugin repository, in the jellyfin/ folder of the branch that
+also serves the Kodi repository.
+
+    python3 kodi/tools/publish_plugin.py --branch gh-pages \\
+        --base-url https://venom290.github.io/Jellyfin-doomsday-kodi/
+
+Then, in Jellyfin: Dashboard -> Plugins -> Repositories, add
+<base-url>jellyfin/manifest.json and install Doomsday from the catalog.
+
+Builds the map (web/, npm) into the plugin, builds the plugin (dotnet, Release),
+runs its tests, and writes jellyfin/doomsday_<version>.zip and
+jellyfin/manifest.json. Needs Node 22+ and the .NET 10 SDK.
+
+Versions are <upstream version>.<build>: 1.0.1.1, 1.0.1.2, ... The plugin keeps
+upstream's id, so a build here replaces the upstream release it is based on
+(1.0.1.0), while a newer upstream release (1.0.2.0) would still count as newer.
+"""
+
+import argparse
+import datetime
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import zipfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+KODI = os.path.abspath(os.path.join(HERE, ".."))
+ROOT = os.path.abspath(os.path.join(KODI, ".."))
+PROJECT = os.path.join(ROOT, "src", "Jellyfin.Plugin.Doomsday")
+DLL = os.path.join(PROJECT, "bin", "Release", "net10.0", "Jellyfin.Plugin.Doomsday.dll")
+FOLDER = "jellyfin"
+KEEP = 3  # versions kept in the manifest (and their zips), for rollback
+
+sys.path.insert(0, HERE)
+from publish_repo import checkout, git  # noqa: E402
+
+
+def upstream_manifest_module():
+    """scripts/update_manifest.py, for the plugin's id, ABI and catalog text."""
+    sys.dont_write_bytecode = True  # no __pycache__ in scripts/
+    spec = importlib.util.spec_from_file_location("update_manifest", os.path.join(ROOT, "scripts", "update_manifest.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def base_version() -> str:
+    """1.0.1 from the project's <AssemblyVersion>1.0.1.0</AssemblyVersion>."""
+    with open(os.path.join(PROJECT, "Jellyfin.Plugin.Doomsday.csproj"), encoding="utf-8") as f:
+        m = re.search(r"<AssemblyVersion>(\d+)\.(\d+)\.(\d+)", f.read())
+    if not m:
+        sys.exit("no <AssemblyVersion> in the plugin project")
+    return ".".join(m.groups())
+
+
+def next_version(manifest: list, guid: str, base: str) -> str:
+    builds = [0]
+    for plugin in manifest:
+        if plugin.get("guid") != guid:
+            continue
+        for v in plugin.get("versions", []):
+            parts = v.get("version", "").split(".")
+            if len(parts) == 4 and ".".join(parts[:3]) == base and parts[3].isdigit():
+                builds.append(int(parts[3]))
+    return "{}.{}".format(base, max(builds) + 1)
+
+
+def run(cmd, cwd):
+    print("+", " ".join(cmd), flush=True)
+    subprocess.check_call(cmd, cwd=cwd)
+
+
+def build(version: str, skip_tests: bool) -> str:
+    web = os.path.join(ROOT, "web")
+    run(["npm", "ci", "--no-audit", "--no-fund"], web)
+    run(["npm", "run", "build"], web)
+    run(["dotnet", "build", "-c", "Release", "-p:AssemblyVersion=" + version, "-p:FileVersion=" + version], ROOT)
+    if not skip_tests:
+        run(["dotnet", "test", "-c", "Release", "--no-build"], ROOT)
+    return DLL
+
+
+def owner_from(base_url: str) -> str:
+    m = re.match(r"https?://([^./]+)\.github\.io/", base_url)
+    return m.group(1) if m else "Doomsday for Kodi"
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--remote", default="", help="git URL to push to (default: this repository's origin)")
+    ap.add_argument("--branch", required=True, help="branch that is served (e.g. gh-pages)")
+    ap.add_argument("--base-url", required=True, help="URL that branch is served from")
+    ap.add_argument("--version", help="plugin version, four parts (default: next <upstream>.<build>)")
+    ap.add_argument("--changelog", default="", help="text shown for this version in Jellyfin's catalog")
+    ap.add_argument("--skip-tests", action="store_true")
+    ap.add_argument("--no-push", action="store_true", help="commit but don't push")
+    ap.add_argument("--trailer", action="append", default=[], help="line added to the end of the commit message")
+    args = ap.parse_args()
+    base_url = args.base_url if args.base_url.endswith("/") else args.base_url + "/"
+    meta = upstream_manifest_module()
+
+    remote = args.remote or git("remote", "get-url", "origin", cwd=ROOT, capture=True).stdout.strip()
+    work = os.path.join(KODI, "dist", "publish-" + args.branch.replace("/", "-"))
+    checkout(remote, args.branch, work)
+    folder = os.path.join(work, FOLDER)
+    os.makedirs(folder, exist_ok=True)
+    manifest_path = os.path.join(folder, "manifest.json")
+    manifest = []
+    if os.path.exists(manifest_path):
+        with open(manifest_path, encoding="utf-8") as f:
+            manifest = json.load(f)
+
+    version = args.version or next_version(manifest, meta.GUID, base_version())
+    if not re.match(r"^\d+\.\d+\.\d+\.\d+$", version):
+        sys.exit("--version needs four parts, like 1.0.1.1")
+    t0 = time.time()
+    dll = build(version, args.skip_tests)
+
+    zip_name = "doomsday_{}.zip".format(version)
+    zip_path = os.path.join(folder, zip_name)
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(dll, os.path.basename(dll))
+    with open(zip_path, "rb") as f:
+        checksum = hashlib.md5(f.read()).hexdigest()
+
+    commit = git("rev-parse", "--short", "HEAD", cwd=ROOT, capture=True).stdout.strip()
+    plugin = next((p for p in manifest if p.get("guid") == meta.GUID), None)
+    if plugin is None:
+        plugin = {"guid": meta.GUID, "name": "Doomsday", "category": "General", "versions": []}
+        manifest.append(plugin)
+    plugin.update(
+        owner=owner_from(base_url),
+        description=meta.DESCRIPTION + " Built from Jellyfin-doomsday-kodi, a fork of tjklint/jellyfin-doomsday"
+                                       " that also serves Doomsday for Kodi.",
+        overview=meta.OVERVIEW,
+        imageUrl=meta.IMAGE_URL,
+    )
+    versions = [v for v in plugin["versions"] if v.get("version") != version]
+    versions.insert(0, {
+        "version": version,
+        "changelog": args.changelog or "Doomsday {} built from Jellyfin-doomsday-kodi ({}).".format(
+            base_version(), commit),
+        "targetAbi": meta.TARGET_ABI,
+        "sourceUrl": base_url + FOLDER + "/" + zip_name,
+        "checksum": checksum,
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    })
+    plugin["versions"] = versions[:KEEP]
+    listed = {v["sourceUrl"].rsplit("/", 1)[-1] for v in plugin["versions"]}
+    for f in os.listdir(folder):
+        if f.endswith(".zip") and f not in listed:
+            os.remove(os.path.join(folder, f))
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        f.write(json.dumps(manifest, indent=2) + "\n")
+    print("built {} ({:.0f} KB) in {:.0f}s".format(zip_name, os.path.getsize(zip_path) / 1024, time.time() - t0))
+
+    git("add", "-A", FOLDER, cwd=work)
+    if git("diff", "--cached", "--quiet", cwd=work, check=False).returncode == 0:
+        print("nothing changed")
+        return
+    message = "Jellyfin plugin {}".format(version)
+    if args.trailer:
+        message += "\n\n" + "\n".join(args.trailer)
+    git("commit", "-q", "-m", message, cwd=work)
+    if args.no_push:
+        print("committed {} in {} (not pushed)".format(version, work))
+        return
+    for attempt in range(4):
+        if git("push", "-q", "origin", "HEAD:refs/heads/" + args.branch, cwd=work, check=False).returncode == 0:
+            print("published Doomsday plugin {}: add {}{}/manifest.json in Jellyfin".format(version, base_url, FOLDER))
+            return
+        print("push failed, retrying", file=sys.stderr)
+        time.sleep(2 ** (attempt + 1))
+    sys.exit("push failed")
+
+
+if __name__ == "__main__":
+    main()

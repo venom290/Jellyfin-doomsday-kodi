@@ -4,11 +4,38 @@ These are development builds for testing. You install them once from Kodi's File
 
 ## What you need first
 
-- **Jellyfin 12.4 or newer** with the **Doomsday** plugin installed. To install it, open Jellyfin and go to *Dashboard → Plugins → Repositories*. Add `https://raw.githubusercontent.com/tjklint/jellyfin-doomsday/gh-pages/manifest.json`. Then install **Doomsday** from the catalog and restart Jellyfin.
+- **Jellyfin 12.4 or newer** with the **Doomsday** plugin installed. See [The Jellyfin plugin](#the-jellyfin-plugin) below.
 - **Kodi 21** on the SHIELD. *Jellyfin for Kodi* (plugin.video.jellyfin) is optional but recommended:
   - If it is signed in, Doomsday uses its sign-in, so you don't sign in again.
   - If it syncs your library, playback goes through your Kodi library, so resume points and watched status work as usual.
 - **The build address**, `https://venom290.github.io/Jellyfin-doomsday-kodi/`. This is the "source" you add in the File manager. GitHub Pages has to be turned on once; see [Where the builds are served from](#where-the-builds-are-served-from) below.
+
+## The Jellyfin plugin
+
+This repository publishes its own build of the Doomsday server plugin, next to the Kodi builds:
+
+1. In Jellyfin, go to *Dashboard → Plugins → Repositories*, add a repository named `Doomsday for Kodi` with the URL below, and save:
+
+   ```
+   https://venom290.github.io/Jellyfin-doomsday-kodi/jellyfin/manifest.json
+   ```
+
+2. Go to *Dashboard → Plugins → Catalog*, open **Doomsday** and install it.
+3. Restart Jellyfin.
+
+Versions are the upstream version plus a build number: `1.0.1.1` is upstream 1.0.1, build 1. The plugin keeps upstream's id, so:
+
+- If you already have upstream's Doomsday 1.0.1, Jellyfin shows this build as an update.
+- If you also keep upstream's repository (`https://raw.githubusercontent.com/tjklint/jellyfin-doomsday/gh-pages/manifest.json`), a newer upstream release would replace this build. Remove upstream's repository to stay on this one.
+- Either plugin works with the Kodi add-on. This build is where Kodi-specific server features will land.
+
+Maintainers publish a new plugin build with:
+
+```
+python3 kodi/tools/publish_plugin.py --branch gh-pages --base-url https://venom290.github.io/Jellyfin-doomsday-kodi/
+```
+
+This needs Node 22+ and the .NET 10 SDK. The script builds the map, builds the plugin, runs its tests, and updates `jellyfin/manifest.json`. It keeps the last three versions.
 
 ## One-time setup on the SHIELD
 
