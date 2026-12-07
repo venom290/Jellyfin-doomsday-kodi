@@ -93,6 +93,7 @@ def main() -> None:
     ap.add_argument("--with-server", action="store_true", help="include serve_repo.py (for a LAN computer)")
     ap.add_argument("--skip-assets", action="store_true", help="reuse the media and skin already generated")
     ap.add_argument("--no-push", action="store_true", help="commit but don't push")
+    ap.add_argument("--trailer", action="append", default=[], help="line added to the end of the commit message")
     args = ap.parse_args()
 
     remote = args.remote or git("remote", "get-url", "origin", cwd=KODI, capture=True).stdout.strip()
@@ -113,8 +114,10 @@ def main() -> None:
     if git("diff", "--cached", "--quiet", cwd=work, check=False).returncode == 0:
         print("nothing changed")
         return
-    git("-c", "user.name=Doomsday build", "-c", "user.email=noreply@users.noreply.github.com",
-        "commit", "-q", "-m", "Build {}".format(version), cwd=work)
+    message = "Build {}".format(version)
+    if args.trailer:
+        message += "\n\n" + "\n".join(args.trailer)
+    git("commit", "-q", "-m", message, cwd=work)
     if args.no_push:
         print("committed {} in {} (not pushed)".format(version, work))
         return
