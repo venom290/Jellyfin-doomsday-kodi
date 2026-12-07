@@ -6,6 +6,10 @@
   <extension point="xbmc.python.script" library="default.py">
     <provides>video executable</provides>
   </extension>
+  <extension point="xbmc.python.pluginsource" library="plugin.py">
+    <provides>video</provides>
+  </extension>
+  <extension point="xbmc.service" library="service.py" start="login"/>
   <extension point="xbmc.addon.metadata">
     <summary lang="en_GB">Your road to Avengers: Doomsday, from your own Jellyfin library</summary>
     <description lang="en_GB">A Kodi port of the Doomsday plugin for Jellyfin. It lays out every movie and series on the road to the finale, in release order, chronological order or a short essentials route; lights up what you have watched; greys out what you don't own; and counts down to release day. Needs the Doomsday plugin on your Jellyfin server and works best with Jellyfin for Kodi.</description>
