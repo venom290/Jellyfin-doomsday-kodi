@@ -54,6 +54,12 @@ def dev_version(base: str) -> str:
     return "{}.{}.{}".format(major, minor, build)
 
 
+def zip_version(name: str) -> tuple:
+    """(0, 1, 9124) for script.doomsday-0.1.9124.zip, so old builds sort by version."""
+    m = re.search(r"-(\d+(?:\.\d+)*)\.zip$", name)
+    return tuple(int(x) for x in m.group(1).split(".")) if m else ()
+
+
 def read(path: str) -> str:
     with open(path, encoding="utf-8") as f:
         return f.read()
@@ -141,7 +147,7 @@ def build(base_url: str, version: str, skip_assets: bool) -> str:
     old = []
     adir = os.path.join(DIST, ADDON_ID)
     if os.path.isdir(adir):
-        old = sorted((f for f in os.listdir(adir) if f.endswith(".zip")), key=lambda f: os.path.getmtime(os.path.join(adir, f)))
+        old = sorted((f for f in os.listdir(adir) if f.endswith(".zip")), key=zip_version)
     keep = {}
     for f in old[-(KEEP - 1):] if KEEP > 1 else []:
         with open(os.path.join(adir, f), "rb") as fh:

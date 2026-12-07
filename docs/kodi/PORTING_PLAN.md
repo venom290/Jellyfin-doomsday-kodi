@@ -1,10 +1,10 @@
 # Doomsday for Kodi — Porting Plan
 
 **Target device:** NVIDIA SHIELD TV Pro (Android TV 11, arm64, Kodi from Google Play)
-**Owner's setup (confirmed 2026-12-07):** Jellyfin server **12.4**; Kodi on the SHIELD runs **Jellyfin for Kodi** (`plugin.video.jellyfin`) with library sync, plus the **Kodi Sync Queue** server plugin. Still to record in spike S0: Kodi version, Jellyfin for Kodi version and its sync mode (add-on paths or native/direct paths).
+**Owner's setup (confirmed 2026-12-07):** Jellyfin server **12.4**; Kodi on the SHIELD runs **Jellyfin for Kodi** (`plugin.video.jellyfin`) with library sync, plus the **Kodi Sync Queue** server plugin. Kodi **21.3** on the SHIELD; Jellyfin for Kodi connects over plain **HTTP on the LAN**. Still to record in spike S0: Jellyfin for Kodi version and its sync mode (add-on paths or native/direct paths).
 **Upstream:** [tjklint/jellyfin-doomsday](https://github.com/tjklint/jellyfin-doomsday) @ `27f6331` (v1.0.1), GPL-3.0
 **This repo:** `Jellyfin-doomsday-kodi` (private), a clone of upstream with full history; upstream is tracked as the `upstream` remote
-**Status:** Plan, no code yet. Revised after an independent review (see [Review changes](#review-changes-independent-review-pass)).
+**Status:** Implementation under way (graphic-first MVP; see `kodi/`, `kodi/INSTALL.md`). Revised after an independent review (see [Review changes](#review-changes-independent-review-pass)).
 **Written:** 2026-12-07. *Avengers: Doomsday* comes out **2026-12-18, 11 days from now**; see §15.1 for the fast-track slice.
 
 ---
@@ -1105,18 +1105,18 @@ Answered so far:
 
 - ~~Current Jellyfin client in Kodi~~ → **Answered (2026-12-07): Jellyfin for Kodi with library sync, plus the Kodi Sync Queue server plugin.** It is now the preferred playback path (D6) and the likely sign-in source (§9.1).
 - ~~Server version~~ → **Answered (2026-12-07): Jellyfin 12.4.**
+- ~~Kodi version~~ → **Answered (2026-12-07): Kodi 21.3.**
+- ~~Sign-in~~ → **Answered (2026-12-07): reuse Jellyfin for Kodi's sign-in.** Doomsday's own Quick Connect / password sign-in stays as the fallback when Jellyfin for Kodi isn't signed in or its token is refused.
+- ~~Server address~~ → **Answered (2026-12-07): plain HTTP, LAN only.** S12 (HTTPS) is not urgent.
+- ~~Fast-track~~ → **Answered (2026-12-07): start with the full graphic version, ship an MVP early and iterate quickly while the owner tests.** The plain-list fast-track is dropped; builds reach the SHIELD through a Kodi repository (`kodi/tools/build_repo.py`, `kodi/INSTALL.md`) and update themselves.
+- Skin → owner's main skin reported as "Atlus" (name to confirm). The add-on draws its own windows and uses only `font13`/`font12` from the active skin, so the skin choice does not block anything.
 
 Still open:
 
-1. **Kodi version on the SHIELD:** 21.3 Omega from Google Play, or a 22 Piers RC? Recorded in S0 either way.
-2. **Jellyfin for Kodi details** (S0 records them; the owner can answer faster): which version, and is it in **Add-on** mode or **Native** (direct paths) mode? Are the libraries holding the MCU titles included in its sync?
-3. **Server plugin:** is upstream Doomsday already installed on the server? Are you willing to run this repo's build of the server plugin instead of the upstream catalog version? That is only needed for server-side greyscale (S-B) and the optional extra endpoints. Without it, greyscale depends on Pillow on the SHIELD (S3) or falls back to dimming.
-4. **Sign-in:** is reusing Jellyfin for Kodi's sign-in acceptable (no typing, but Doomsday's requests appear under that add-on's device), or do you prefer a separate Quick Connect sign-in so Doomsday has its own device entry? S9 may force the second.
-5. **Server address:** does Kodi reach the server over plain HTTP on the LAN or over HTTPS? (Decides whether S12 is urgent.)
-6. **Skin:** Estuary (default) or another (Arctic Fuse, AZ2…)? This affects body fonts and home widgets.
-7. **Fast-track:** do you want the §15.1 slice on the SHIELD by about Dec 12, knowing it is a plain list with no road? And is the full port still wanted once Dec 18 has passed?
-8. **Distribution:** personal only, or might this be shared (with tjklint, or publicly)? This affects the license tasks, a public binary repo, and offering S-A…S-D upstream.
-9. **Multiple viewers:** the author and their partner each tracked their own rewatch. Do you need fast **user switching** on the SHIELD? Note that with a borrowed sign-in the Doomsday user is whoever Jellyfin for Kodi is signed in as, and plays through that add-on are always recorded for that user. A second viewer would need their own Kodi profile (with its own Jellyfin for Kodi sign-in), not just an in-add-on switch.
+1. **Jellyfin for Kodi details** (S0 records them; the owner can answer faster): which version, and is it in **Add-on** mode or **Native** (direct paths) mode? Are the libraries holding the MCU titles included in its sync?
+2. **Server plugin:** is upstream Doomsday already installed on the server? Are you willing to run this repo's build of the server plugin instead of the upstream catalog version? That is only needed for server-side greyscale (S-B) and the optional extra endpoints. Without it, greyscale depends on Pillow on the SHIELD (S3) or falls back to dimming.
+3. **Distribution:** personal only, or might this be shared (with tjklint, or publicly)? This affects the license tasks, a public binary repo, and offering S-A…S-D upstream.
+4. **Multiple viewers:** the author and their partner each tracked their own rewatch. Do you need fast **user switching** on the SHIELD? Note that with a borrowed sign-in the Doomsday user is whoever Jellyfin for Kodi is signed in as, and plays through that add-on are always recorded for that user. A second viewer would need their own Kodi profile (with its own Jellyfin for Kodi sign-in), not just an in-add-on switch.
 
 ---
 
@@ -1259,13 +1259,12 @@ Reviewed on 2026-12-07 against the upstream source at `27f6331` (every Svelte co
 
 ### Points still needing the owner's decision
 
-1. Fast-track by about Dec 12 as a plain list (§15.1), yes or no. And is the full port still wanted after Dec 18, given it needs about 5–6 weeks?
-2. Reuse Jellyfin for Kodi's sign-in, or a separate Quick Connect sign-in for Doomsday (§9.1, §17 item 4).
-3. Willing to run this repo's build of the server plugin? It is the only route to true greyscale if Pillow is missing on the SHIELD (§17 item 3).
-4. Jellyfin for Kodi version and sync mode (Add-on or Native), and whether the MCU libraries are synced (§17 item 2). S0 can read this off the device.
-5. Kodi version on the SHIELD; server reached over HTTP or HTTPS; skin (§17 item 1, §17 item 5, §17 item 6).
-6. Second viewer: is a second Kodi profile acceptable, since plays through Jellyfin for Kodi are always recorded for the user it is signed in as (§17 item 9)?
-7. Personal use only, or to be shared (§17 item 8).
+Answered on 2026-12-07: graphic-first MVP instead of the plain-list fast-track; reuse Jellyfin for Kodi's sign-in; Kodi 21.3; plain HTTP on the LAN; skin reported as "Atlus" (name to confirm). See §17.
+
+1. Willing to run this repo's build of the server plugin? It is the only route to true greyscale if Pillow is missing on the SHIELD (§17 item 2).
+2. Jellyfin for Kodi version and sync mode (Add-on or Native), and whether the MCU libraries are synced (§17 item 1). S0 can read this off the device.
+3. Second viewer: is a second Kodi profile acceptable, since plays through Jellyfin for Kodi are always recorded for the user it is signed in as (§17 item 4)?
+4. Personal use only, or to be shared (§17 item 3).
 
 ---
 
