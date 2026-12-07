@@ -21,6 +21,7 @@ upstream's id, so a build here replaces the upstream release it is based on
 import argparse
 import datetime
 import hashlib
+import html
 import importlib.util
 import json
 import os
@@ -39,7 +40,7 @@ FOLDER = "jellyfin"
 KEEP = 3  # versions kept in the manifest (and their zips), for rollback
 
 sys.path.insert(0, HERE)
-from publish_repo import checkout, git  # noqa: E402
+from publish_repo import checkout, commit_and_push, git, link_plugin  # noqa: E402
 
 
 def upstream_manifest_module():
@@ -92,6 +93,31 @@ def owner_from(base_url: str) -> str:
     return m.group(1) if m else "Doomsday for Kodi"
 
 
+def write_index(folder: str, base_url: str, manifest: list) -> None:
+    """A page for people who open jellyfin/ in a browser."""
+    url = html.escape(base_url + FOLDER + "/manifest.json")
+    rows = ['<li><a href="manifest.json">manifest.json</a></li>']
+    for plugin in manifest:
+        for v in plugin.get("versions", []):
+            name = html.escape(v["sourceUrl"].rsplit("/", 1)[-1])
+            rows.append('<li><a href="{0}">{0}</a> &middot; {1} &middot; Jellyfin {2}</li>'.format(
+                name, html.escape(v.get("timestamp", "")[:10]), html.escape(v.get("targetAbi", ""))))
+    page = """<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Doomsday: Jellyfin plugin repository</title></head>
+<body>
+<h1>Doomsday: Jellyfin plugin repository</h1>
+<p>In Jellyfin, go to Dashboard &rarr; Plugins &rarr; Repositories, add this URL, then install Doomsday from the catalog and restart Jellyfin:</p>
+<p><code>{url}</code></p>
+<ul>
+{rows}
+</ul>
+<p><a href="../">Kodi add-on builds</a></p>
+</body></html>
+""".format(url=url, rows="\n".join(rows))
+    with open(os.path.join(folder, "index.html"), "w", encoding="utf-8") as f:
+        f.write(page)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--remote", default="", help="git URL to push to (default: this repository's origin)")
@@ -100,6 +126,7 @@ def main() -> None:
     ap.add_argument("--version", help="plugin version, four parts (default: next <upstream>.<build>)")
     ap.add_argument("--changelog", default="", help="text shown for this version in Jellyfin's catalog")
     ap.add_argument("--skip-tests", action="store_true")
+    ap.add_argument("--index-only", action="store_true", help="only refresh the index pages, no new build")
     ap.add_argument("--no-push", action="store_true", help="commit but don't push")
     ap.add_argument("--trailer", action="append", default=[], help="line added to the end of the commit message")
     args = ap.parse_args()
@@ -116,6 +143,13 @@ def main() -> None:
     if os.path.exists(manifest_path):
         with open(manifest_path, encoding="utf-8") as f:
             manifest = json.load(f)
+
+    if args.index_only:
+        write_index(folder, base_url, manifest)
+        link_plugin(work, base_url)
+        commit_and_push(work, args.branch, "Jellyfin plugin repository pages", args.trailer, args.no_push,
+                        "updated the plugin repository pages")
+        return
 
     version = args.version or next_version(manifest, meta.GUID, base_version())
     if not re.match(r"^\d+\.\d+\.\d+\.\d+$", version):
@@ -161,25 +195,10 @@ def main() -> None:
         f.write(json.dumps(manifest, indent=2) + "\n")
     print("built {} ({:.0f} KB) in {:.0f}s".format(zip_name, os.path.getsize(zip_path) / 1024, time.time() - t0))
 
-    git("add", "-A", FOLDER, cwd=work)
-    if git("diff", "--cached", "--quiet", cwd=work, check=False).returncode == 0:
-        print("nothing changed")
-        return
-    message = "Jellyfin plugin {}".format(version)
-    if args.trailer:
-        message += "\n\n" + "\n".join(args.trailer)
-    git("commit", "-q", "-m", message, cwd=work)
-    if args.no_push:
-        print("committed {} in {} (not pushed)".format(version, work))
-        return
-    for attempt in range(4):
-        if git("push", "-q", "origin", "HEAD:refs/heads/" + args.branch, cwd=work, check=False).returncode == 0:
-            print("published Doomsday plugin {}: add {}{}/manifest.json in Jellyfin".format(version, base_url, FOLDER))
-            return
-        print("push failed, retrying", file=sys.stderr)
-        time.sleep(2 ** (attempt + 1))
-    sys.exit("push failed")
-
+    write_index(folder, base_url, manifest)
+    link_plugin(work, base_url)
+    commit_and_push(work, args.branch, "Jellyfin plugin {}".format(version), args.trailer, args.no_push,
+                    "published Doomsday plugin {}: add {}{}/manifest.json in Jellyfin".format(version, base_url, FOLDER))
 
 if __name__ == "__main__":
     main()

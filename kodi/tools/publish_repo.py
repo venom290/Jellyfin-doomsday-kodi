@@ -17,6 +17,7 @@ repository, see publish_plugin.py) is left as it is. Creates the branch if neede
 """
 
 import argparse
+import html
 import os
 import re
 import shutil
@@ -95,6 +96,53 @@ def replace_contents(work: str, with_server: bool) -> None:
         shutil.copy2(os.path.join(HERE, "serve_repo.py"), os.path.join(work, "serve_repo.py"))
 
 
+PLUGIN_START = "<!-- jellyfin-plugin -->"
+PLUGIN_END = "<!-- /jellyfin-plugin -->"
+
+
+def link_plugin(work: str, base_url: str) -> None:
+    """Mention the Jellyfin plugin repository (jellyfin/) on the front page.
+
+    The front page is also Kodi's folder listing. Kodi only lists links whose
+    text is the link itself, so these descriptive links stay out of Kodi."""
+    index = os.path.join(work, "index.html")
+    if not os.path.exists(index):
+        return
+    with open(index, encoding="utf-8") as f:
+        page = f.read()
+    page = re.sub(re.escape(PLUGIN_START) + ".*?" + re.escape(PLUGIN_END) + "\n?", "", page, flags=re.S)
+    if os.path.exists(os.path.join(work, "jellyfin", "manifest.json")):
+        url = html.escape(base_url + "jellyfin/manifest.json")
+        section = (PLUGIN_START + "\n<h2>Jellyfin server plugin</h2>\n"
+                   "<p>In Jellyfin, add this under Dashboard &rarr; Plugins &rarr; Repositories, "
+                   "then install Doomsday from the catalog:</p>\n"
+                   "<p><code>" + url + "</code></p>\n"
+                   '<p><a href="jellyfin/">Plugin builds and manifest</a></p>\n' + PLUGIN_END + "\n")
+        page = page.replace("</body>", section + "</body>")
+    with open(index, "w", encoding="utf-8") as f:
+        f.write(page)
+
+
+def commit_and_push(work: str, branch: str, message: str, trailers, no_push: bool, done: str) -> None:
+    git("add", "-A", cwd=work)
+    if git("diff", "--cached", "--quiet", cwd=work, check=False).returncode == 0:
+        print("nothing changed")
+        return
+    if trailers:
+        message += "\n\n" + "\n".join(trailers)
+    git("commit", "-q", "-m", message, cwd=work)
+    if no_push:
+        print("committed in {} (not pushed)".format(work))
+        return
+    for attempt in range(4):
+        if git("push", "-q", "origin", "HEAD:refs/heads/" + branch, cwd=work, check=False).returncode == 0:
+            print(done)
+            return
+        print("push failed, retrying", file=sys.stderr)
+        time.sleep(2 ** (attempt + 1))
+    sys.exit("push failed")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--remote", default="", help="git URL to push to (default: this repository's origin)")
@@ -116,29 +164,13 @@ def main() -> None:
         cmd.append("--skip-assets")
     subprocess.check_call(cmd)
     replace_contents(work, args.with_server)
+    link_plugin(work, args.base_url if args.base_url.endswith("/") else args.base_url + "/")
 
     with open(os.path.join(DIST, "addons.xml"), encoding="utf-8") as f:
         m = re.search(r'<addon id="{}"[^>]*\bversion="([^"]+)"'.format(ADDON_ID), f.read())
     version = m.group(1) if m else "?"
-    git("add", "-A", cwd=work)
-    if git("diff", "--cached", "--quiet", cwd=work, check=False).returncode == 0:
-        print("nothing changed")
-        return
-    message = "Build {}".format(version)
-    if args.trailer:
-        message += "\n\n" + "\n".join(args.trailer)
-    git("commit", "-q", "-m", message, cwd=work)
-    if args.no_push:
-        print("committed {} in {} (not pushed)".format(version, work))
-        return
-    for attempt in range(4):
-        if git("push", "-q", "origin", "HEAD:refs/heads/" + args.branch, cwd=work, check=False).returncode == 0:
-            print("published {} to {} ({})".format(version, args.branch, args.base_url))
-            return
-        print("push failed, retrying", file=sys.stderr)
-        time.sleep(2 ** (attempt + 1))
-    sys.exit("push failed")
-
+    commit_and_push(work, args.branch, "Build {}".format(version), args.trailer, args.no_push,
+                    "published {} to {} ({})".format(version, args.branch, args.base_url))
 
 if __name__ == "__main__":
     main()
