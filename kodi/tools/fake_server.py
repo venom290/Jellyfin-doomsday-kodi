@@ -7,6 +7,19 @@ Serves the endpoints the Kodi add-on uses, from packs/mcu.json, with a made-up
 library: early titles watched, one in progress, most owned, a few missing.
 Images are generated placeholders (title text on colour), never studio art.
 Auth: requires `Authorization: MediaBrowser ... Token="<token>"`, like Jellyfin 12.
+
+Sign-in, for testing Doomsday's own sign-in (anonymous calls need our client
+fields Client, Device, DeviceId and Version in the header, as Jellyfin does):
+  GET  /QuickConnect/Enabled              true
+  POST /QuickConnect/Initiate             {Secret, Code}
+  GET  /QuickConnect/Connect?secret=...   Authenticated becomes true after
+                                          --qc-polls polls (default 2)
+  POST /Users/AuthenticateWithQuickConnect {Secret}
+  POST /Users/AuthenticateByName {Username, Pw}   user "tester", --password
+  GET  /Users/Public                      [{Name, Id, HasPassword}]
+  POST /Sessions/Logout                   revokes a token issued above
+Tokens issued by sign-in are new per sign-in; --token stays valid always.
+--no-plugin answers 404 for every /Doomsday/ path (plugin not installed).
 """
 
 import argparse
@@ -14,7 +27,9 @@ import hashlib
 import io
 import json
 import os
+import random
 import re
+import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -138,18 +153,57 @@ def logo_png(text: str) -> bytes:
     return buf.getvalue()
 
 
+USER_NAME = "tester"
+
+
 class Handler(BaseHTTPRequestHandler):
     lib: Library = None
     token = "devtoken"
     cache = {}
+    # Sign-in state (class level: one fake server per process).
+    password = "doomsday"
+    qc_polls = 2
+    no_plugin = False
+    issued = set()        # tokens handed out by sign-in, until logged out
+    qc = {}               # secret -> {"code", "polls", "device"}
+    state_lock = threading.Lock()
 
     def log_message(self, fmt, *args):
         sys.stderr.write("fake-jellyfin: " + (fmt % args) + "\n")
 
-    def authed(self):
+    def auth_fields(self):
         h = self.headers.get("Authorization", "")
-        m = re.search(r'Token="([^"]*)"', h)
-        return h.startswith("MediaBrowser ") and m and m.group(1) == self.token
+        if not h.startswith("MediaBrowser "):
+            return {}
+        return dict(re.findall(r'(\w+)="([^"]*)"', h))
+
+    def authed(self):
+        tok = self.auth_fields().get("Token")
+        return bool(tok) and (tok == self.token or tok in self.issued)
+
+    def has_client(self):
+        """Anonymous sign-in calls must say who the client is, as on Jellyfin 12."""
+        f = self.auth_fields()
+        return all(f.get(k) for k in ("Client", "Device", "DeviceId", "Version"))
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if not n:
+            return {}
+        try:
+            d = json.loads(self.rfile.read(n).decode("utf-8"))
+        except ValueError:
+            return {}
+        return d if isinstance(d, dict) else {}
+
+    def auth_result(self):
+        tok = uuid.uuid4().hex
+        with self.state_lock:
+            self.issued.add(tok)
+        return {"AccessToken": tok, "ServerId": SERVER_ID,
+                "User": {"Id": USER_ID, "Name": USER_NAME, "ServerId": SERVER_ID, "HasPassword": True},
+                "SessionInfo": {"DeviceId": self.auth_fields().get("DeviceId", ""),
+                                "Client": self.auth_fields().get("Client", "")}}
 
     def send(self, code, body=b"", ctype="application/json"):
         if isinstance(body, (dict, list)):
@@ -206,9 +260,37 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             f = m.group(1)
             return self.image(("tmdb", f), lambda: placeholder("Doomsday", 1600, 900, f, "backdrop"))
+        if p == "/QuickConnect/Enabled":
+            return self.send(200, b"true")
+        if p == "/QuickConnect/Connect":
+            secret = q.get("secret") or q.get("Secret") or ""
+            with self.state_lock:
+                st = self.qc.get(secret)
+                if st:
+                    st["polls"] += 1
+                    st["authed"] = st["polls"] > self.qc_polls
+            if not st:
+                return self.send(404, {"error": "unknown secret"})
+            return self.send(200, {"Secret": secret, "Code": st["code"], "Authenticated": st["authed"],
+                                   "DeviceId": st["device"], "DeviceName": "Kodi", "AppName": "Doomsday for Kodi"})
+        if p == "/Users/Public":
+            return self.send(200, [{"Name": USER_NAME, "Id": USER_ID, "HasPassword": True,
+                                    "HasConfiguredPassword": True}])
+        if self.no_plugin and p.startswith("/Doomsday/"):
+            return self.send(404)
         # Everything below needs auth.
         if not self.authed():
             return self.send(401, {"error": "unauthorized"})
+        m = re.match(r"^/Items/([0-9a-fA-F-]+)$", p)
+        if m:
+            n = lib.by_item(m.group(1))
+            if not n:
+                return self.send(404)
+            st = lib.status.get(n["key"])
+            ticks = 25 * 60 * 10_000_000 if st == "inProgress" and n["type"] == "movie" else 0
+            return self.send(200, {"Id": m.group(1).replace("-", "").lower(), "Name": n["title"],
+                                   "Type": "Movie" if n["type"] == "movie" else "Series",
+                                   "UserData": {"Played": st == "watched", "PlaybackPositionTicks": ticks}})
         if p == "/Doomsday/api/me":
             return self.send(200, {"UserId": USER_ID, "Name": "tester"})
         if p == "/Doomsday/api/packs":
@@ -234,8 +316,42 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urlparse(self.path)
+        p = u.path
+        if p == "/QuickConnect/Initiate":
+            if not self.has_client():
+                return self.send(401, {"error": "client fields required"})
+            secret = uuid.uuid4().hex + uuid.uuid4().hex
+            code = "%06d" % random.randint(0, 999999)
+            with self.state_lock:
+                self.qc[secret] = {"code": code, "polls": 0, "authed": False,
+                                   "device": self.auth_fields().get("DeviceId", "")}
+            return self.send(200, {"Secret": secret, "Code": code, "Authenticated": False})
+        if p == "/Users/AuthenticateWithQuickConnect":
+            if not self.has_client():
+                return self.send(400, {"error": "client fields required"})
+            secret = str(self.body().get("Secret") or "")
+            with self.state_lock:
+                st = self.qc.get(secret)
+                ok = bool(st and st["authed"])
+                if ok:
+                    del self.qc[secret]
+            return self.send(200, self.auth_result()) if ok else self.send(401, {"error": "not authorized"})
+        if p == "/Users/AuthenticateByName":
+            if not self.has_client():
+                return self.send(400, {"error": "client fields required"})
+            d = self.body()
+            if str(d.get("Username") or "").lower() == USER_NAME and str(d.get("Pw") or "") == self.password:
+                return self.send(200, self.auth_result())
+            return self.send(401, {"error": "invalid user name or password"})
+        if self.no_plugin and p.startswith("/Doomsday/"):
+            return self.send(404)
         if not self.authed():
             return self.send(401)
+        if p == "/Sessions/Logout":
+            tok = self.auth_fields().get("Token")
+            with self.state_lock:
+                self.issued.discard(tok)
+            return self.send(204)
         m = re.match(r"^/Doomsday/api/packs/([\w-]+)/routes/([\w-]+)/playlist$", u.path)
         if m:
             r = self.lib.route(m.group(2))
@@ -253,10 +369,16 @@ def main():
     ap.add_argument("--token", default="devtoken")
     ap.add_argument("--pack", default=os.path.join(ROOT, "packs", "mcu.json"))
     ap.add_argument("--watched", type=int, default=9)
+    ap.add_argument("--password", default="doomsday", help="password for user 'tester'")
+    ap.add_argument("--qc-polls", type=int, default=2, help="Quick Connect polls before it is approved")
+    ap.add_argument("--no-plugin", action="store_true", help="answer 404 for /Doomsday/ (plugin missing)")
     args = ap.parse_args()
     with open(args.pack, encoding="utf-8") as f:
         Handler.lib = Library(json.load(f), watched=args.watched)
     Handler.token = args.token
+    Handler.password = args.password
+    Handler.qc_polls = args.qc_polls
+    Handler.no_plugin = args.no_plugin
     srv = ThreadingHTTPServer(("0.0.0.0", args.port), Handler)
     print("fake Jellyfin on :%d" % args.port, flush=True)
     srv.serve_forever()

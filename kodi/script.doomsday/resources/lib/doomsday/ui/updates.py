@@ -65,8 +65,15 @@ def _refresh_and_wait(timeout_s: float, monitor: xbmc.Monitor) -> Optional[str]:
     return None
 
 
+def background_enabled() -> bool:
+    """Settings > Advanced > "Check for new builds when Doomsday starts" (on unless turned off)."""
+    return util.setting("dev_updates").strip().lower() != "false"
+
+
 def check_in_background() -> None:
     """At launch: refresh repositories without blocking, tell the user if an update lands."""
+    if not background_enabled():
+        return
     if time.time() - _last() < MIN_GAP_S:
         return
 

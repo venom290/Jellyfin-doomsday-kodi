@@ -81,6 +81,7 @@ def chapter_index(control_id: int) -> int:
 
 
 # Detail dialog (script-doomsday-detail.xml) ------------------------------------
+D_BUTTONS = 200       # horizontal grouplist holding the buttons (default focus, nav target)
 D_PLAY = 201
 D_EPISODES = 202      # TV only: pick an episode
 D_CLOSE = 203

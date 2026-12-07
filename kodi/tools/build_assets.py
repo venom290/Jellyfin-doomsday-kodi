@@ -79,8 +79,8 @@ NAME_W = 180
 DIGIT_SETS = {
     # name: (weight, px)
     "cd": (800, 96),
-    "pct": (800, 110),
-    "pctsign": (800, 48),
+    "pct": (800, 80),
+    "pctsign": (800, 40),
     "met": (800, 62),
     "facts": (700, 28),
     "when": (800, 30),
@@ -232,7 +232,25 @@ class Builder:
         rrect(48, 48, 6, outline=(255, 255, 255, 255), width=2).save(ui("btn_border.png"))
         rrect(48, 48, 6, outline=(255, 255, 255, 255), width=4).save(ui("btn_focus.png"))
         rrect(48, 48, 22, fill=(255, 255, 255, 255)).save(ui("sheet.png"))
-        # Saga bar segments (9-slice border 4): fills, in-progress split, next outline.
+        rrect(48, 48, 22, outline=(255, 255, 255, 255), width=2).save(ui("sheet_border.png"))
+        rrect(40, 40, 20, fill=(255, 255, 255, 255)).save(ui("pill.png"))
+        # Play triangle for primary buttons (upstream M4 2.5v11l9-5.5z on a 16 grid).
+        P = 32 * ss
+        play = Image.new("RGBA", (P, P), (255, 255, 255, 0))
+        ImageDraw.Draw(play).polygon([(8 * ss, 5 * ss), (8 * ss, 27 * ss), (26 * ss, 16 * ss)], fill=(255, 255, 255, 255))
+        play.resize((32, 32), Image.LANCZOS).save(ui("play.png"))
+        # Detail dialog backdrop mask (diffuse): rounded top corners, fading out downwards.
+        DW, DH = 1400, 420
+        m = Image.new("L", (DW * 2, DH * 2), 0)
+        ImageDraw.Draw(m).rounded_rectangle([0, 0, DW * 2 - 1, DH * 4], 22 * 2, fill=255)
+        m = m.resize((DW, DH), Image.LANCZOS)
+        fade = Image.new("L", (1, DH))
+        fade.putdata([255 if y < DH * 0.35 else int(255 * (1 - (y - DH * 0.35) / (DH * 0.65)) ** 1.6) for y in range(DH)])
+        alpha = Image.composite(m, Image.new("L", (DW, DH), 0), fade.resize((DW, DH)))
+        dmask = Image.new("RGBA", (DW, DH), (255, 255, 255, 0))
+        dmask.putalpha(alpha)
+        dmask.save(ui("mask_detail.png"), optimize=True)
+        # Saga bar segments 16x16 (stretched): fills and the in-progress split.
         def seg(fill_l, fill_r=None, outline=None):
             im = Image.new("RGBA", (16, 16), fill_l)
             if fill_r:
@@ -247,8 +265,19 @@ class Builder:
         seg(w32).save(ui("seg_owned.png"))
         seg(red, w32).save(ui("seg_inProgress.png"))
         seg(fg).save(ui("seg_watched.png"))
-        seg(w32, outline=red).save(ui("seg_next_owned.png"))
-        seg(red, w32, outline=red).save(ui("seg_next_inProgress.png"))
+
+        # Up next: 20x20 with a 2px red outline 2px outside the fill (upstream outline-offset),
+        # drawn by the skin 4px larger than the segment on every side (9-slice border 5).
+        def seg_next(fill_l, fill_r=None):
+            im = Image.new("RGBA", (20, 20), (0, 0, 0, 0))
+            d = ImageDraw.Draw(im)
+            d.rectangle([0, 0, 19, 19], outline=red, width=2)
+            d.rectangle([4, 4, 15, 15], fill=fill_l)
+            if fill_r:
+                d.rectangle([10, 4, 15, 15], fill=fill_r)
+            return im
+        seg_next(w32).save(ui("seg_next_owned.png"))
+        seg_next(red, w32).save(ui("seg_next_inProgress.png"))
         # Gradients and grain.
         self.gradients()
 
@@ -389,6 +418,7 @@ class Builder:
         ImageDraw.Draw(sq).rectangle([17, y, 22, y + 5], fill=RED + (255,))
         T.save(sq, out("t/w/f_sq.png"), quantize=False)
         self.manifest["words"]["f_sq"] = {"tex": "t/w/f_sq.png", "w": 40, "h": 28}
+        w("hero_empty", "NOTHING FROM THIS ROUTE IS IN YOUR LIBRARY YET.", "hero_meta")
         w("fin_days", " DAYS · ", "fin_when")
         w("fin_day", " DAY · ", "fin_when")
 
@@ -447,6 +477,9 @@ class Builder:
                                                                 "ticker_title")
             self.manifest["words"]["fin_title"] = self.text("t/fin/title.png", [fin["title"].upper()], "fin_title")
             from doomsday.core.countdown import format_date
+            if fin.get("introduces"):
+                # The finale face's name at finale size (the skin shows it when fin.name is set).
+                self.word("fin_name", fin["introduces"][0]["name"].upper(), "fin_name")
             self.manifest["words"]["fin_when"] = self.text(
                 "t/fin/when.png", ["IN THEATERS " + format_date(fin["releaseDate"]).upper()], "fin_when")
         n_chapters_max = 0
@@ -477,6 +510,9 @@ class Builder:
                             width=int(T.line_width(pack["name"].upper() + " / " + route["name"].upper(), weight,
                                                    size, tr)) + 4)
         tab = self.text(rel("t", "r", rid, "tab.png"), [route["name"].upper()], "tab")
+        hero_name = T.render([route["name"].upper()], 112, 800, 0.0, width=HERO_TITLE_BOX[0], height=HERO_TITLE_BOX[1],
+                             valign="bottom")
+        T.save(hero_name.image, out(rel("t", "r", rid, "hero_name.png")))
         tab_count = self.text(rel("t", "r", rid, "tab_count.png"), [str(len(keys))], "tab_count")
         debuts = sum(len(self.nodes[k].get("introduces") or []) for k in keys)
         met_of = self.text(rel("t", "r", rid, "met_of.png"), [" OF {} ".format(debuts)], "met_of")
@@ -511,6 +547,7 @@ class Builder:
                              "debuts": sum(len(self.nodes[k].get("introduces") or []) for k in node_keys)})
         return {"route": rid, "name": route["name"], "pack": pack["id"], "keys": keys, "stops": stops,
                 "chapters": chapters, "eyebrow": eyebrow, "tab": tab, "tab_count": tab_count, "met_of": met_of,
+                "hero_name": rel("t", "r", rid, "hero_name.png"),
                 "debuts": debuts, "finale": has_finale}
 
     def facts_static(self, rid: str, ci: int, years: str, count: int) -> Dict:

@@ -9,3 +9,33 @@ msgstr ""
 msgctxt "#32000"
 msgid "Doomsday"
 msgstr ""
+
+# Settings (resources/settings.xml): #32100-#32119
+
+msgctxt "#32100"
+msgid "General"
+msgstr ""
+
+msgctxt "#32101"
+msgid "Advanced"
+msgstr ""
+
+msgctxt "#32102"
+msgid "Check for new builds when Doomsday starts"
+msgstr ""
+
+msgctxt "#32103"
+msgid "Asks Kodi to look for a newer Doomsday build each time Doomsday opens (at most every two minutes), so test builds arrive quickly. Kodi installs it if add-on updates are installed automatically."
+msgstr ""
+
+msgctxt "#32104"
+msgid "Server address (own sign-in)"
+msgstr ""
+
+msgctxt "#32105"
+msgid "The Jellyfin server Doomsday suggests when you sign in to it on its own, for example 192.168.1.10:8096. Not used while Doomsday borrows Jellyfin for Kodi's sign-in."
+msgstr ""
+
+msgctxt "#32106"
+msgid "Last route"
+msgstr ""
