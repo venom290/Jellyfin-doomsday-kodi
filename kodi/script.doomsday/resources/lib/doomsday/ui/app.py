@@ -166,9 +166,9 @@ class App:
 
         if NO_PLUGIN in first:
             a = first[NO_PLUGIN]
-            msg = ("Jellyfin at {} answered, but the Doomsday plugin isn't installed there.[CR]"
-                   "On the server, open Dashboard > Plugins, install Doomsday from the Catalog (add the Doomsday "
-                   "repository under Repositories first), then restart Jellyfin.").format(_where(a.session))
+            msg = ("Jellyfin at {} doesn't have the Doomsday plugin yet.[CR]"
+                   "Install Doomsday from the server's plugin Catalog (Dashboard > Plugins), then restart "
+                   "Jellyfin.").format(_where(a.session))
             r = signin.ask3("Doomsday plugin not found", msg, "Connection check", nolabel="Close", yeslabel="Try again")
             return {1: RETRY, 2: CHECK}.get(r, CLOSE)
 
@@ -185,8 +185,8 @@ class App:
         a = first[REFUSED]
         borrowed = [x for x in attempts if x.outcome == REFUSED and x.session.borrowed]
         if borrowed:
-            msg = ("Jellyfin at {} didn't accept Jellyfin for Kodi's sign-in. It may have been signed out on the "
-                   "server.[CR]Sign in again in Jellyfin for Kodi, or sign in to Doomsday on its own."
+            msg = ("Jellyfin at {} no longer accepts Jellyfin for Kodi's sign-in.[CR]"
+                   "Sign in again in Jellyfin for Kodi, or sign in to Doomsday on its own."
                    ).format(_where(borrowed[0].session))
             r = signin.ask3("Sign-in not accepted", msg, "Try again", nolabel="Close", yeslabel="Sign in")
             return {1: SIGN_IN, 2: RETRY}.get(r, CLOSE)

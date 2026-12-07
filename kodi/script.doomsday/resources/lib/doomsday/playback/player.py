@@ -237,8 +237,10 @@ class Playback:
         if i < 0:
             return False
         e = eps[i]
+        if not e.get("Id"):
+            return False
         try:
-            return self._play_item(str(e.get("Id") or ""), "{} {}".format(node.title, episode_label(e)), True, e)
+            return self._play_item(str(e["Id"]), "{} {}".format(node.title, episode_label(e)), True, e)
         except HttpError as err:
             self._server_problem(node, err)
             return False

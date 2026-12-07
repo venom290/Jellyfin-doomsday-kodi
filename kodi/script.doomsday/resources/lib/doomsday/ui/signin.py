@@ -315,7 +315,8 @@ def _choose_method(client: JellyfinClient, info: Dict[str, Any]) -> Optional[ses
 
 def _qc_text(code: str, left_s: float) -> str:
     mins = max(1, int(left_s // 60 + (1 if left_s % 60 else 0)))
-    return "{}[CR][B][COLOR FF5CE39A]{}[/COLOR][/B][CR]Waiting for approval… (the code works for {} more minute{})".format(
+    return ("{}[CR][B][COLOR FF5CE39A]{}[/COLOR][/B][CR]"
+            "Waiting for approval… (the code works for {} more minute{})").format(
         QC_HOWTO, code, mins, "" if mins == 1 else "s")
 
 

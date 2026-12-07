@@ -67,7 +67,10 @@ def run(argv: List[str]) -> None:
         try:
             outcome = _session(app, playback, manifest, holder)
         except _SignInAgain:
-            app.sign_out()
+            # Only raised for our own refused session; a borrowed one is
+            # never signed out here (Jellyfin for Kodi owns it).
+            if not app.session.borrowed:
+                app.sign_out()
             outcome = SIGN_OUT
         finally:
             if playback is not None:
