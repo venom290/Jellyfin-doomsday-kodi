@@ -39,3 +39,57 @@ msgstr ""
 msgctxt "#32106"
 msgid "Last route"
 msgstr ""
+
+# Settings, Home screen category: #32120-#32139
+
+msgctxt "#32120"
+msgid "Home screen"
+msgstr ""
+
+msgctxt "#32121"
+msgid "Start-up"
+msgstr ""
+
+msgctxt "#32122"
+msgid "Show the countdown when Kodi starts"
+msgstr ""
+
+msgctxt "#32123"
+msgid "A notification shortly after Kodi starts, at most once a day: the days left until the finale and the title up next. When this is off, Doomsday doesn't contact your server at start-up."
+msgstr ""
+
+msgctxt "#32124"
+msgid "Widgets"
+msgstr ""
+
+msgctxt "#32125"
+msgid "Route for widgets"
+msgstr ""
+
+msgctxt "#32126"
+msgid "The route that the Up next, Continue watching, Next on the route and Not in your library widgets follow. Last used follows the route you last opened in Doomsday."
+msgstr ""
+
+msgctxt "#32127"
+msgid "Last used"
+msgstr ""
+
+msgctxt "#32128"
+msgid "Release order"
+msgstr ""
+
+msgctxt "#32129"
+msgid "Chronological"
+msgstr ""
+
+msgctxt "#32130"
+msgid "Road to Doomsday"
+msgstr ""
+
+msgctxt "#32131"
+msgid "Titles in Next on the route"
+msgstr ""
+
+msgctxt "#32132"
+msgid "How many titles the Next on the route widget lists after the one up next."
+msgstr ""
