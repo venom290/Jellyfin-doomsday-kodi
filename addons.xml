@@ -1,20 +1,42 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <addons>
-<addon id="script.doomsday" name="Doomsday" version="0.1.9894" provider-name="Doomsday for Kodi">
+<addon id="script.doomsday" name="Doomsday" version="0.1.9921" provider-name="Doomsday for Kodi">
   <requires>
     <import addon="xbmc.python" version="3.0.0"/>
+    <!-- The widget lists. A separate add-on: a video plugin here would make
+         Kodi open its Videos window whenever Doomsday is opened. Each build
+         stamps this with its own version, so updates arrive together. -->
+    <import addon="plugin.video.doomsday" version="0.1.9921"/>
   </requires>
   <extension point="xbmc.python.script" library="default.py">
     <provides>executable</provides>
-  </extension>
-  <extension point="xbmc.python.pluginsource" library="plugin.py">
-    <provides>video</provides>
   </extension>
   <extension point="xbmc.service" library="service.py" start="login"/>
   <extension point="xbmc.addon.metadata">
     <summary lang="en_GB">Your road to Avengers: Doomsday, from your own Jellyfin library</summary>
     <description lang="en_GB">A Kodi port of the Doomsday plugin for Jellyfin. It lays out every movie and series on the road to the finale, in release order, chronological order or a short essentials route; lights up what you have watched; greys out what you don't own; and counts down to release day. Needs the Doomsday plugin on your Jellyfin server and works best with Jellyfin for Kodi.</description>
     <disclaimer lang="en_GB">Not affiliated with Marvel, Disney or Jellyfin. No studio artwork ships with this add-on: posters and photos come from your own server.</disclaimer>
+    <platform>all</platform>
+    <license>GPL-3.0-only</license>
+    <source>https://github.com/tjklint/jellyfin-doomsday</source>
+    <assets>
+      <icon>icon.png</icon>
+      <fanart>fanart.jpg</fanart>
+    </assets>
+    <news>Development build.</news>
+  </extension>
+</addon>
+<addon id="plugin.video.doomsday" name="Doomsday Lists" version="0.1.9921" provider-name="Doomsday for Kodi">
+  <requires>
+    <import addon="xbmc.python" version="3.0.0"/>
+  </requires>
+  <extension point="xbmc.python.pluginsource" library="plugin.py">
+    <provides>video</provides>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Doomsday's lists for home-screen widgets: Up next, Continue watching and more</summary>
+    <description lang="en_GB">The lists from Doomsday, for skins to show as widgets: the title up next on your route, titles in progress, what comes next, and what your library is missing, plus the countdown. Selecting a title plays it; a route opens Doomsday on that route. Installed with Doomsday, which it reads its sign-in, settings and data from. Doomsday itself is under Program add-ons.</description>
+    <disclaimer lang="en_GB">Not affiliated with Marvel, Disney or Jellyfin.</disclaimer>
     <platform>all</platform>
     <license>GPL-3.0-only</license>
     <source>https://github.com/tjklint/jellyfin-doomsday</source>
