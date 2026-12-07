@@ -6,6 +6,8 @@
 Serves the endpoints the Kodi add-on uses, from packs/mcu.json, with a made-up
 library: early titles watched, one in progress, most owned, a few missing.
 Images are generated placeholders (title text on colour), never studio art.
+--demo-art DIR serves temporary artwork fetched by kodi/dev/demo_art.py instead,
+for example screenshots; whatever it doesn't have stays a placeholder.
 Auth: requires `Authorization: MediaBrowser ... Token="<token>"`, like Jellyfin 12.
 
 Sign-in, for testing Doomsday's own sign-in (anonymous calls need our client
@@ -64,6 +66,7 @@ def actor_slug(name: str) -> str:
 class Library:
     def __init__(self, pack, watched=9, missing_every=7):
         self.pack = pack
+        self.logos = True   # placeholder logos for a few titles (off with --demo-art)
         self.nodes = pack["nodes"]
         order = pack["routes"]["release"]["keys"]
         self.status = {}
@@ -86,7 +89,7 @@ class Library:
              "Seasons": n.get("seasons"), "Tmdb": n["tmdb"], "Status": st}
         if st != "missing":
             d["ItemId"] = gid("item", n["key"])
-            d["Art"] = {"Backdrop": True, "Logo": n["key"] in ("iron-man", "loki", "avengers")}
+            d["Art"] = {"Backdrop": True, "Logo": self.logos and n["key"] in ("iron-man", "loki", "avengers")}
             if n["type"] == "tv":
                 owned = 6 if n["key"] != "what-if" else 9
                 w = owned if st == "watched" else (2 if st == "inProgress" else 0)
@@ -196,6 +199,28 @@ def placeholder(text: str, w: int, h: int, seed: str, kind: str) -> bytes:
     return buf.getvalue()
 
 
+def demo_image(folder: str, kind: str, name: str, w: int = 0, ratio: float = 0.0):
+    """Artwork from a --demo-art folder, cropped to `ratio` (height / width) and
+    scaled to width `w`; None when the folder has no such file."""
+    path = os.path.join(folder, kind, name if "." in name else name + ".jpg")
+    if not folder or not os.path.isfile(path):
+        return None
+    im = Image.open(path).convert("RGB")
+    if ratio:
+        h = int(im.width * ratio)
+        if h <= im.height:
+            top = (im.height - h) // 3
+            im = im.crop((0, top, im.width, top + h))
+        else:
+            cw = int(im.height / ratio)
+            im = im.crop(((im.width - cw) // 2, 0, (im.width - cw) // 2 + cw, im.height))
+    if w and w != im.width:
+        im = im.resize((w, max(1, int(im.height * w / im.width))), Image.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=88)
+    return buf.getvalue()
+
+
 def logo_png(text: str) -> bytes:
     r = T.render([text.upper()], 150, 800, 0.02, fill=(240, 200, 80, 255))
     buf = io.BytesIO()
@@ -214,6 +239,7 @@ class Handler(BaseHTTPRequestHandler):
     password = "doomsday"
     qc_polls = 2
     no_plugin = False
+    demo_art = ""         # --demo-art folder ("" = placeholders only)
     issued = set()        # tokens handed out by sign-in, until logged out
     qc = {}               # secret -> {"code", "polls", "device"}
     state_lock = threading.Lock()
@@ -290,9 +316,11 @@ class Handler(BaseHTTPRequestHandler):
             if not n:
                 return self.send(404)
             if kind == "Primary":
-                return self.image(("p", n["key"], w), lambda: placeholder(n["title"], w, int(w * 1.5), n["key"], "poster"))
+                return self.image(("p", n["key"], w), lambda: demo_image(self.demo_art, "poster", n["key"], w, 1.5)
+                                  or placeholder(n["title"], w, int(w * 1.5), n["key"], "poster"))
             if kind == "Backdrop":
-                return self.image(("b", n["key"], w), lambda: placeholder(n["title"], w, int(w * 9 / 16), n["key"] + "b", "backdrop"))
+                return self.image(("b", n["key"], w), lambda: demo_image(self.demo_art, "backdrop", n["key"], w, 9 / 16)
+                                  or placeholder(n["title"], w, int(w * 9 / 16), n["key"] + "b", "backdrop"))
             if kind == "Logo":
                 return self.image(("l", n["key"]), lambda: logo_png(n["title"]))
             return self.send(404)
@@ -301,15 +329,18 @@ class Handler(BaseHTTPRequestHandler):
             n = next((x for x in lib.nodes if str(x["tmdb"]) == m.group(2)), None)
             if not n:
                 return self.send(404)
-            return self.image(("lp", n["key"]), lambda: placeholder(n["title"], 300, 450, n["key"], "poster"))
+            return self.image(("lp", n["key"]), lambda: demo_image(self.demo_art, "poster", n["key"], 300, 1.5)
+                              or placeholder(n["title"], 300, 450, n["key"], "poster"))
         m = re.match(r"^/Doomsday/api/art/person/([a-z0-9-]+)$", p)
         if m:
             s = m.group(1)
-            return self.image(("person", s), lambda: placeholder(s.replace("-", " "), 240, 240, s, "backdrop"))
+            return self.image(("person", s), lambda: demo_image(self.demo_art, "person", s, 240, 1.0)
+                              or placeholder(s.replace("-", " "), 240, 240, s, "backdrop"))
         m = re.match(r"^/Doomsday/api/art/tmdb/([\w.-]+)$", p)
         if m:
             f = m.group(1)
-            return self.image(("tmdb", f), lambda: placeholder("Doomsday", 1600, 900, f, "backdrop"))
+            return self.image(("tmdb", f), lambda: demo_image(self.demo_art, "tmdb", f)
+                              or placeholder("Doomsday", 1600, 900, f, "backdrop"))
         if p == "/QuickConnect/Enabled":
             return self.send(200, b"true")
         if p == "/QuickConnect/Connect":
@@ -445,6 +476,7 @@ def main():
     ap.add_argument("--password", default="doomsday", help="password for user 'tester'")
     ap.add_argument("--qc-polls", type=int, default=2, help="Quick Connect polls before it is approved")
     ap.add_argument("--no-plugin", action="store_true", help="answer 404 for /Doomsday/ (plugin missing)")
+    ap.add_argument("--demo-art", default="", help="folder from kodi/dev/demo_art.py: real artwork for screenshots")
     args = ap.parse_args()
     with open(args.pack, encoding="utf-8") as f:
         Handler.lib = Library(json.load(f), watched=args.watched)
@@ -452,6 +484,9 @@ def main():
     Handler.password = args.password
     Handler.qc_polls = args.qc_polls
     Handler.no_plugin = args.no_plugin
+    Handler.demo_art = os.path.expanduser(args.demo_art)
+    if Handler.demo_art:
+        Handler.lib.logos = False   # the placeholder logos are title text; real art looks better without them
     srv = ThreadingHTTPServer(("0.0.0.0", args.port), Handler)
     print("fake Jellyfin on :%d" % args.port, flush=True)
     srv.serve_forever()
