@@ -7,7 +7,6 @@ here if missing (needs Pillow, ~25 s).
 """
 
 import copy
-import datetime as dt
 import json
 import os
 import subprocess
@@ -26,8 +25,7 @@ sys.path.insert(0, os.path.join(ROOT, "kodi", "tools"))
 
 from doomsday.api.doomsday import DoomsdayApi  # noqa: E402
 from doomsday.api.http import JellyfinClient  # noqa: E402
-from doomsday.core import countdown as cdown  # noqa: E402
-from doomsday.core.models import NodeState, PathState, PlaylistSyncResult  # noqa: E402
+from doomsday.core.models import PathState, PlaylistSyncResult  # noqa: E402
 from doomsday.ui import bind, ids  # noqa: E402
 
 

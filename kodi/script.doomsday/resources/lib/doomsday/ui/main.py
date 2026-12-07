@@ -12,7 +12,7 @@ from ..api.http import HttpError
 from ..core.models import PackSummary
 from ..kodi import util
 from . import bind
-from .home import ROUTE, SIGN_OUT, HomeContext, HomeWindow, busy, describe_error, home_xml, new_window
+from .home import ROUTE, SIGN_OUT, HomeContext, busy, describe_error, home_xml, new_window
 
 SKIN = os.path.join(util.ADDON_PATH, "resources", "skins", "Default")
 LAYOUTS = os.path.join(util.ADDON_PATH, "resources", "layout")
@@ -45,7 +45,7 @@ class _SignInAgain(Exception):
 
 class _Holder:
     """The open home window, for the player callback (another thread)."""
-    window = None  # type: Optional[HomeWindow]
+    window = None  # the open HomeWindow
 
     def on_stopped(self) -> None:
         w = self.window
@@ -98,13 +98,15 @@ def _session(app, playback, manifest: Dict[str, Any], holder: _Holder) -> Option
     if not route_ids:
         xbmcgui.Dialog().ok("Doomsday", "The '{}' pack has no routes.".format(pack.name))
         return None
+    # The last route, else the first one this build has a screen for.
+    usable = [r for r in route_ids if has_screen(r)]
     route = util.setting("last_route")
-    if route not in route_ids:
-        route = route_ids[0]
+    if route not in usable:
+        route = usable[0] if usable else route_ids[0]
     tabs = bind.tab_routes(manifest) or route_ids
     user = _user_name(app)
     state = None
-    win = None  # type: Optional[HomeWindow]
+    win = None  # the next HomeWindow, pre-built by a route tab
     focus_tab = False
     while True:
         layout = load_layout(route)

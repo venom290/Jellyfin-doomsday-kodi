@@ -223,8 +223,10 @@ class HomeWindow(xbmcgui.WindowXML):
 
     def _reapply(self) -> None:
         with self._lock:
-            applied, self._applied = self._applied, {}
-            self._set(applied)
+            if self.getProperty(ids.READY) != "1":
+                # Properties normally survive a re-init; if they didn't, set them all again.
+                applied, self._applied = self._applied, {}
+                self._set(applied)
             progress, self._progress = self._progress, {}
             self._apply_progress(progress)
             faces, self._faces = self._faces, {}
@@ -398,8 +400,8 @@ class HomeWindow(xbmcgui.WindowXML):
                 # this window and opening that one stays a frame or two.
                 try:
                     nxt = new_window(rid)
-                except RuntimeError as e:
-                    util.log("no window for route {}: {}".format(rid, e), xbmc.LOGWARNING)
+                except Exception as e:  # Kodi raises RuntimeError for a missing or broken XML
+                    util.log("no window for route {}: {!r}".format(rid, e), xbmc.LOGWARNING)
                     nxt = None
         except HttpError as e:
             util.log("route {} failed: {}".format(rid, e), xbmc.LOGWARNING)
