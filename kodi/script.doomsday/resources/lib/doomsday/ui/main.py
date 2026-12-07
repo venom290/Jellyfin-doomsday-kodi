@@ -53,7 +53,17 @@ class _Holder:
             w.on_playback_stopped()
 
 
+def requested_route(argv: List[str]) -> str:
+    """`route=ID` from RunScript(script.doomsday,route=ID): open on that route."""
+    for arg in argv:
+        key, _, value = arg.partition("=")
+        if key.strip() == "route" and value.strip():
+            return value.strip()
+    return ""
+
+
 def run(argv: List[str]) -> None:
+    wanted = requested_route(argv)
     from . import updates
     updates.check_in_background()
     from .app import App
@@ -65,7 +75,7 @@ def run(argv: List[str]) -> None:
             return
         playback = _playback(app, holder.on_stopped)
         try:
-            outcome = _session(app, playback, manifest, holder)
+            outcome = _session(app, playback, manifest, holder, wanted)
         except _SignInAgain:
             # Only raised for our own refused session; a borrowed one is
             # never signed out here (Jellyfin for Kodi owns it).
@@ -77,6 +87,7 @@ def run(argv: List[str]) -> None:
                 playback.stop_listening()
         if outcome != SIGN_OUT:
             return
+        wanted = ""  # signed in again: back to the last route
 
 
 def _playback(app, on_stopped: Callable[[], None]):
@@ -88,7 +99,7 @@ def _playback(app, on_stopped: Callable[[], None]):
     return Playback(app, on_stopped)
 
 
-def _session(app, playback, manifest: Dict[str, Any], holder: _Holder) -> Optional[str]:
+def _session(app, playback, manifest: Dict[str, Any], holder: _Holder, wanted: str = "") -> Optional[str]:
     """Map windows for one signed-in session. Returns SIGN_OUT or None (leave)."""
     packs = _fetch(app, app.api.packs)
     if packs is None:
@@ -101,9 +112,9 @@ def _session(app, playback, manifest: Dict[str, Any], holder: _Holder) -> Option
     if not route_ids:
         xbmcgui.Dialog().ok("Doomsday", "The '{}' pack has no routes.".format(pack.name))
         return None
-    # The last route, else the first one this build has a screen for.
+    # The route asked for, else the last one, else the first this build has a screen for.
     usable = [r for r in route_ids if has_screen(r)]
-    route = util.setting("last_route")
+    route = wanted if wanted in usable else util.setting("last_route")
     if route not in usable:
         route = usable[0] if usable else route_ids[0]
     tabs = bind.tab_routes(manifest) or route_ids

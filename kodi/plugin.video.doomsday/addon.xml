@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="plugin.video.doomsday" name="Doomsday Lists" version="0.1.0" provider-name="Doomsday for Kodi">
+  <requires>
+    <import addon="xbmc.python" version="3.0.0"/>
+  </requires>
+  <extension point="xbmc.python.pluginsource" library="plugin.py">
+    <provides>video</provides>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Doomsday's lists for home-screen widgets: Up next, Continue watching and more</summary>
+    <description lang="en_GB">The lists from Doomsday, for skins to show as widgets: the title up next on your route, titles in progress, what comes next, and what your library is missing, plus the countdown. Selecting a title plays it; a route opens Doomsday on that route. Installed with Doomsday, which it reads its sign-in, settings and data from. Doomsday itself is under Program add-ons.</description>
+    <disclaimer lang="en_GB">Not affiliated with Marvel, Disney or Jellyfin.</disclaimer>
+    <platform>all</platform>
+    <license>GPL-3.0-only</license>
+    <source>https://github.com/tjklint/jellyfin-doomsday</source>
+    <assets>
+      <icon>icon.png</icon>
+      <fanart>fanart.jpg</fanart>
+    </assets>
+    <news>Development build.</news>
+  </extension>
+</addon>

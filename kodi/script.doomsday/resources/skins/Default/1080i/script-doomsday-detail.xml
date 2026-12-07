@@ -13,9 +13,9 @@
       <animation effect="fade" start="100" end="0" time="150">WindowClose</animation>
     </control>
     <control type="group">
-      <left>260</left>
+      <left>120</left>
       <top>130</top>
-      <width>1400</width>
+      <width>1680</width>
       <height>820</height>
       <animation effect="fade" start="0" end="100" time="200">WindowOpen</animation>
       <animation effect="slide" start="0,24" end="0,0" time="200" tween="cubic" easing="out">WindowOpen</animation>
@@ -23,7 +23,7 @@
       <control type="image">
         <left>0</left>
         <top>0</top>
-        <width>1400</width>
+        <width>1680</width>
         <height>820</height>
         <texture border="24">ui/sheet.png</texture>
         <colordiffuse>FF111113</colordiffuse>
@@ -31,7 +31,7 @@
       <control type="image">
         <left>0</left>
         <top>0</top>
-        <width>1400</width>
+        <width>1680</width>
         <height>420</height>
         <texture diffuse="ui/mask_detail.png" background="true">$INFO[Window.Property(d.backdrop)]</texture>
         <colordiffuse>FF7A7A7A</colordiffuse>
@@ -41,7 +41,7 @@
       <control type="image">
         <left>0</left>
         <top>0</top>
-        <width>1400</width>
+        <width>1680</width>
         <height>820</height>
         <visible>!String.IsEqual(Window.Property(d.status),watched)</visible>
         <texture border="24">ui/sheet_border.png</texture>
@@ -50,7 +50,7 @@
       <control type="image">
         <left>0</left>
         <top>0</top>
-        <width>1400</width>
+        <width>1680</width>
         <height>820</height>
         <visible>String.IsEqual(Window.Property(d.status),watched)</visible>
         <texture border="24">ui/sheet_border.png</texture>
@@ -126,7 +126,7 @@
       <control type="group">
         <left>0</left>
         <top>0</top>
-        <width>1400</width>
+        <width>1680</width>
         <height>820</height>
         <animation effect="slide" condition="[String.IsEqual(Window.Property(d.title),t/hero/iron-man.png) | String.IsEqual(Window.Property(d.title),t/hero/incredible-hulk.png) | String.IsEqual(Window.Property(d.title),t/hero/iron-man-2.png) | String.IsEqual(Window.Property(d.title),t/hero/thor.png) | String.IsEqual(Window.Property(d.title),t/hero/avengers.png) | String.IsEqual(Window.Property(d.title),t/hero/iron-man-3.png) | String.IsEqual(Window.Property(d.title),t/hero/ant-man.png) | String.IsEqual(Window.Property(d.title),t/hero/doctor-strange.png) | String.IsEqual(Window.Property(d.title),t/hero/thor-ragnarok.png) | String.IsEqual(Window.Property(d.title),t/hero/black-panther.png) | String.IsEqual(Window.Property(d.title),t/hero/captain-marvel.png) | String.IsEqual(Window.Property(d.title),t/hero/endgame.png) | String.IsEqual(Window.Property(d.title),t/hero/wandavision.png) | String.IsEqual(Window.Property(d.title),t/hero/loki-s1.png) | String.IsEqual(Window.Property(d.title),t/hero/black-widow.png) | String.IsEqual(Window.Property(d.title),t/hero/eternals.png) | String.IsEqual(Window.Property(d.title),t/hero/hawkeye.png) | String.IsEqual(Window.Property(d.title),t/hero/moon-knight.png) | String.IsEqual(Window.Property(d.title),t/hero/ms-marvel.png) | String.IsEqual(Window.Property(d.title),t/hero/werewolf-by-night.png) | String.IsEqual(Window.Property(d.title),t/hero/secret-invasion.png) | String.IsEqual(Window.Property(d.title),t/hero/loki-s2.png) | String.IsEqual(Window.Property(d.title),t/hero/the-marvels.png) | String.IsEqual(Window.Property(d.title),t/hero/echo.png) | String.IsEqual(Window.Property(d.title),t/hero/agatha.png) | String.IsEqual(Window.Property(d.title),t/hero/thunderbolts.png) | String.IsEqual(Window.Property(d.title),t/hero/ironheart.png) | String.IsEqual(Window.Property(d.title),t/hero/eyes-of-wakanda.png) | String.IsEqual(Window.Property(d.title),t/hero/marvel-zombies.png) | String.IsEqual(Window.Property(d.title),t/hero/wonder-man.png) | String.IsEqual(Window.Property(d.title),t/hero/visionquest.png)]" end="0,48" time="0">Conditional</animation>
         <animation effect="slide" condition="[String.IsEqual(Window.Property(d.title),t/hero/what-if-s1.png)]" end="0,56" time="0">Conditional</animation>
@@ -282,7 +282,7 @@
       <control type="label">
         <left>410</left>
         <top>104</top>
-        <width>930</width>
+        <width>1210</width>
         <height>184</height>
         <visible>String.IsEmpty(Window.Property(d.title))</visible>
         <label>$INFO[Window.Property(d.titletext)]</label>
@@ -295,7 +295,7 @@
       <control type="image">
         <left>410</left>
         <top>306</top>
-        <width>930</width>
+        <width>1210</width>
         <height>36</height>
         <visible>!String.IsEmpty(Window.Property(d.meta))</visible>
         <texture>$INFO[Window.Property(d.meta)]</texture>
@@ -305,7 +305,7 @@
       <control type="label">
         <left>410</left>
         <top>302</top>
-        <width>930</width>
+        <width>1210</width>
         <height>40</height>
         <visible>String.IsEmpty(Window.Property(d.meta))</visible>
         <label>$INFO[Window.Property(d.metatext)]</label>
@@ -317,43 +317,52 @@
       <control type="label">
         <left>410</left>
         <top>350</top>
-        <width>930</width>
+        <width>1210</width>
         <height>40</height>
+        <visible>!String.IsEmpty(Window.Property(d.statusline))</visible>
         <label>$INFO[Window.Property(d.statusline)]</label>
         <font>font13</font>
         <textcolor>FFF5F5F4</textcolor>
         <align>left</align>
         <aligny>center</aligny>
       </control>
-      <control type="progress" id="205">
+      <control type="image">
         <left>410</left>
-        <top>406</top>
+        <top>367</top>
         <width>360</width>
         <height>6</height>
-        <visible>!String.IsEmpty(Window.Property(d.eps))</visible>
+        <visible>!String.IsEmpty(Window.Property(d.eps)) + !String.IsEqual(Window.Property(d.epsfill),1)</visible>
+        <texture>ui/white.png</texture>
+        <colordiffuse>14FFFFFF</colordiffuse>
+      </control>
+      <control type="progress" id="205">
+        <left>410</left>
+        <top>367</top>
+        <width>360</width>
+        <height>6</height>
+        <visible>!String.IsEmpty(Window.Property(d.eps)) + String.IsEqual(Window.Property(d.epsfill),1)</visible>
         <texturebg colordiffuse="14FFFFFF">ui/white.png</texturebg>
         <midtexture colordiffuse="FFF4B13E">ui/white.png</midtexture>
       </control>
       <control type="label">
         <left>790</left>
-        <top>389</top>
-        <width>500</width>
+        <top>350</top>
+        <width>600</width>
         <height>40</height>
         <visible>!String.IsEmpty(Window.Property(d.eps))</visible>
         <label>$INFO[Window.Property(d.eps)]</label>
         <font>font13</font>
-        <textcolor>FFA3A3A0</textcolor>
+        <textcolor>FFF5F5F4</textcolor>
         <align>left</align>
         <aligny>center</aligny>
       </control>
       <control type="grouplist" id="200">
         <left>410</left>
         <top>414</top>
-        <width>930</width>
+        <width>1210</width>
         <height>76</height>
         <orientation>horizontal</orientation>
         <itemgap>14</itemgap>
-        <animation effect="slide" condition="!String.IsEmpty(Window.Property(d.eps))" end="0,38" time="0">Conditional</animation>
         <control type="group">
           <left>0</left>
           <top>0</top>
@@ -446,7 +455,7 @@
             <font>font13</font>
             <ondown>210</ondown>
             <onleft>201</onleft>
-            <onright>203</onright>
+            <onright>204</onright>
           </control>
           <control type="image">
             <left>0</left>
@@ -479,6 +488,100 @@
         <control type="group">
           <left>0</left>
           <top>0</top>
+          <width>352</width>
+          <height>76</height>
+          <visible>!String.IsEmpty(Window.Property(d.play))</visible>
+          <control type="button" id="204">
+            <left>0</left>
+            <top>0</top>
+            <width>352</width>
+            <height>76</height>
+            <texturefocus border="12" colordiffuse="FFF5F5F4">ui/btn.png</texturefocus>
+            <texturenofocus border="12" colordiffuse="990A0A0B">ui/btn.png</texturenofocus>
+            <label />
+            <font>font13</font>
+            <ondown>210</ondown>
+            <onleft>202</onleft>
+            <onright>206</onright>
+          </control>
+          <control type="image">
+            <left>0</left>
+            <top>0</top>
+            <width>352</width>
+            <height>76</height>
+            <visible>!Control.HasFocus(204)</visible>
+            <texture border="12">ui/btn_border.png</texture>
+            <colordiffuse>38FFFFFF</colordiffuse>
+          </control>
+          <control type="image">
+            <left>36</left>
+            <top>22</top>
+            <width>280</width>
+            <height>36</height>
+            <visible>!Control.HasFocus(204)</visible>
+            <texture>t/w/btn_routehere.png</texture>
+            <colordiffuse>FFF5F5F4</colordiffuse>
+          </control>
+          <control type="image">
+            <left>36</left>
+            <top>22</top>
+            <width>280</width>
+            <height>36</height>
+            <visible>Control.HasFocus(204)</visible>
+            <texture>t/w/btn_routehere.png</texture>
+            <colordiffuse>FF0A0A0B</colordiffuse>
+          </control>
+        </control>
+        <control type="group">
+          <left>0</left>
+          <top>0</top>
+          <width>160</width>
+          <height>76</height>
+          <visible>!String.IsEmpty(Window.Property(d.play))</visible>
+          <control type="button" id="206">
+            <left>0</left>
+            <top>0</top>
+            <width>160</width>
+            <height>76</height>
+            <texturefocus border="12" colordiffuse="FFF5F5F4">ui/btn.png</texturefocus>
+            <texturenofocus border="12" colordiffuse="990A0A0B">ui/btn.png</texturenofocus>
+            <label />
+            <font>font13</font>
+            <ondown>210</ondown>
+            <onleft>204</onleft>
+            <onright>203</onright>
+          </control>
+          <control type="image">
+            <left>0</left>
+            <top>0</top>
+            <width>160</width>
+            <height>76</height>
+            <visible>!Control.HasFocus(206)</visible>
+            <texture border="12">ui/btn_border.png</texture>
+            <colordiffuse>38FFFFFF</colordiffuse>
+          </control>
+          <control type="image">
+            <left>46</left>
+            <top>22</top>
+            <width>69</width>
+            <height>36</height>
+            <visible>!Control.HasFocus(206)</visible>
+            <texture>t/w/btn_options.png</texture>
+            <colordiffuse>FFF5F5F4</colordiffuse>
+          </control>
+          <control type="image">
+            <left>46</left>
+            <top>22</top>
+            <width>69</width>
+            <height>36</height>
+            <visible>Control.HasFocus(206)</visible>
+            <texture>t/w/btn_options.png</texture>
+            <colordiffuse>FF0A0A0B</colordiffuse>
+          </control>
+        </control>
+        <control type="group">
+          <left>0</left>
+          <top>0</top>
           <width>160</width>
           <height>76</height>
           <control type="button" id="203">
@@ -491,7 +594,7 @@
             <label />
             <font>font13</font>
             <ondown>210</ondown>
-            <onleft>202</onleft>
+            <onleft>206</onleft>
           </control>
           <control type="image">
             <left>0</left>
@@ -534,7 +637,7 @@
       <control type="list" id="210">
         <left>30</left>
         <top>590</top>
-        <width>1340</width>
+        <width>1620</width>
         <height>224</height>
         <visible>String.IsEqual(Window.Property(d.intro),1)</visible>
         <orientation>horizontal</orientation>

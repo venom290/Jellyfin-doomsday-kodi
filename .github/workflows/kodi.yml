@@ -1,0 +1,62 @@
+name: kodi
+
+# Doomsday for Kodi: build the assets and skin, run the tests, and package the
+# add-on, on every change under kodi/ (or to the packs the add-on is drawn from).
+on:
+  push:
+    branches: [main]
+    paths: ["kodi/**", "packs/**", ".github/workflows/kodi.yml"]
+  pull_request:
+    paths: ["kodi/**", "packs/**", ".github/workflows/kodi.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Tools
+        run: pip install pillow pytest
+
+      - name: Assets and skin
+        run: |
+          python3 kodi/tools/build_assets.py
+          python3 kodi/tools/gen_skin.py
+
+      - name: Tests
+        run: python3 -m pytest kodi/tests -q
+
+      # Kodi on Android ships its own Python; keep the add-on's syntax to 3.8.
+      - name: Add-on code parses as Python 3.8
+        run: |
+          python3 - <<'PY'
+          import ast, pathlib, sys
+          bad = []
+          paths = [q for d in ("kodi/script.doomsday", "kodi/plugin.video.doomsday")
+                   for q in pathlib.Path(d).rglob("*.py")]
+          for p in sorted(paths):
+              try:
+                  ast.parse(p.read_text(encoding="utf-8"), filename=str(p), feature_version=(3, 8))
+              except SyntaxError as e:
+                  bad.append("{}: {}".format(p, e))
+          print("\n".join(bad) or "ok")
+          sys.exit(1 if bad else 0)
+          PY
+
+      - name: Package
+        run: python3 kodi/tools/build_repo.py --base-url https://example.invalid/doomsday/ --skip-assets
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: script.doomsday
+          path: |
+            kodi/dist/repo/script.doomsday-*.zip
+            kodi/dist/repo/plugin.video.doomsday-*.zip
+          retention-days: 14

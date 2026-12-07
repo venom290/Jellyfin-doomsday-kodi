@@ -38,6 +38,9 @@ This is early development. Builds are published often for testing on the SHIELD.
 | Details, playback through the Kodi library (with resume), episode picker, saving a route as a playlist | Ready to test on the SHIELD |
 | Jellyfin for Kodi sign-in reuse; Doomsday's own Quick Connect or password sign-in | Ready to test on the SHIELD |
 | Connection check (Jellyfin for Kodi, server, plugin, library mapping) | Working |
+| Play route (from up next or any title), action menu per title, mark watched/unwatched, open in the Kodi library, remote shortcuts | Ready to test on the SHIELD |
+| Home-screen widgets (Up next, Continue watching, Next on the route, Not in your library), start-up countdown | Ready to test on the SHIELD |
+| Server extras: greyscale art for locked titles, finale playable once owned | Planned |
 
 The full design is in [docs/kodi/PORTING_PLAN.md](docs/kodi/PORTING_PLAN.md).
 
@@ -62,6 +65,7 @@ Everything for Kodi is in [`kodi/`](kodi/):
 | Path | What |
 |---|---|
 | `kodi/script.doomsday/` | The add-on (Python 3.8+, no dependencies) |
+| `kodi/plugin.video.doomsday/` | Doomsday Lists: the widget lists, run from the add-on's code (installed with it) |
 | `kodi/tools/build_assets.py`, `gen_skin.py` | Pre-render display text, digits, textures and road strips, then generate one window per route. Kodi add-ons can't ship fonts, so display text is drawn into images. |
 | `kodi/tools/build_repo.py`, `publish_repo.py`, `serve_repo.py` | Build the Kodi repository, publish it to the `gh-pages` branch, or serve it on your LAN |
 | `kodi/tools/publish_plugin.py` | Build the Jellyfin plugin and publish it as a Jellyfin plugin repository under `jellyfin/` on `gh-pages` |

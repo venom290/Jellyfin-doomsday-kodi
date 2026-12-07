@@ -339,8 +339,10 @@ class Skin:
         label(lay, "$INFO[ListItem.Label]", 4, ny - 8, FACE_ITEM_W - 8, 56, "font12", FG, "center", "top",
               "String.IsEmpty(ListItem.Art(name))", wrap=True)
         if with_label2:
-            label(lay, "$INFO[ListItem.Label2]", 6, ny + 52, FACE_ITEM_W - 12, 34, "font12", DIM, "center",
-                  "center")
+            # Debut title: one fixed row below room for a two-line name, so a
+            # name like THUNDERBOLT ROSS neither crowds nor pushes it.
+            label(lay, "$INFO[ListItem.Label2]", 6, ny - ncap + name_h + 4, FACE_ITEM_W - 12, 34, "font12", DIM,
+                  "center", "center")
 
     def write(self, root: ET.Element, name: str) -> None:
         self.count = sum(1 for _ in root.iter("control"))
@@ -371,7 +373,9 @@ class Home:
     def plan_rows(self) -> None:
         rows = [(ids.HERO_BUTTONS, [ids.BTN_PLAY, ids.BTN_DETAILS, ids.BTN_ONMAP])]
         tabs = [ids.TAB_BASE + i for i in range(len(self.s.route_ids))]
-        rows.append((ids.CONTROLS_ROW, tabs + [ids.BTN_PLAYLIST, ids.BTN_OPTIONS]))
+        controls = tabs + [ids.BTN_PLAYROUTE, ids.BTN_PLAYLIST, ids.BTN_OPTIONS]
+        rows.append((ids.CONTROLS_ROW, controls))
+        self.controls_members = set(controls)
         for ch in self.chapters:
             target = ids.chapter_faces(ch["c"]) if ch["debuts"] else ids.chapter_button(ch["c"])
             rows.append((target, [target]))
@@ -398,6 +402,13 @@ class Home:
                         self.right[m] = members[i + 1]
 
     def nav(self, c: ET.Element, cid: int) -> None:
+        if cid in getattr(self, "controls_members", ()):
+            # Down from the controls row goes straight to the up-next stop
+            # (PORTING_PLAN §8.3); with no up-next title, to the first chapter.
+            nav(c, self.up.get(cid), None, self.left.get(cid), self.right.get(cid))
+            sub(c, "ondown", self.down.get(cid), condition=empty(ids.NEXT_STOP))
+            sub(c, "ondown", "SetFocus({})".format(info(ids.NEXT_STOP)), condition=full(ids.NEXT_STOP))
+            return
         nav(c, self.up.get(cid), self.down.get(cid), self.left.get(cid), self.right.get(cid))
 
     def page_child(self, page, cid, content_h, top=True, bottom=True) -> ET.Element:
@@ -478,8 +489,11 @@ class Home:
               both(not_empty, empty(ids.HERO_META)))
         s.word(col, "hero_empty", X0, META_Y, MUTED, is_empty)
 
-        # Episode bar (series up next).
-        eps = ctl(g, "progress", ids.HERO_EPS, X0, EPS_Y, 270, 6, both(not_empty, has_eps))
+        # Episode bar (series up next). At 0% only the track is drawn: a
+        # progress control would still draw a dot of its fill.
+        has_fill = eq(ids.HERO_EPSFILL, 1)
+        fill(g, X0, EPS_Y, 270, 6, "33FFFFFF", both(not_empty, has_eps, "!" + has_fill))
+        eps = ctl(g, "progress", ids.HERO_EPS, X0, EPS_Y, 270, 6, both(not_empty, has_eps, has_fill))
         sub(eps, "texturebg", WHITE_TEX, colordiffuse="33FFFFFF")
         sub(eps, "midtexture", WHITE_TEX, colordiffuse=RED)
         label(g, info(ids.HERO_EPSTEXT), X0 + 290, EPS_Y - 17, 800, 40, "font13", MUTED, "left", "center",
@@ -631,11 +645,18 @@ class Home:
             if active:
                 fill(tg, pad, rh - 4, w - 2 * pad, 3, RED)
             used += w + 10
+        prw = s.btn_width(["btn_playroute"])
         pw = s.btn_width(["btn_save", "btn_update", "btn_saving"])
         ow = s.btn_width(["btn_options"])
-        spacer = XW - used - pw - 10 - ow - 10
+        spacer = XW - used - prw - 10 - pw - 10 - ow - 10
         if spacer > 0:
             image(row, "", 0, 0, spacer, rh)
+        # PLAY ROUTE (hidden when nothing on the route is owned; a blank of its
+        # width keeps the buttons right-aligned).
+        owned = "!" + eq(ids.HERO_EMPTY, 1)
+        image(row, "", 0, 0, prw, rh, visible=eq(ids.HERO_EMPTY, 1))
+        b = s.btn(row, ids.BTN_PLAYROUTE, prw, [("btn_playroute", None)], h=bh, visible=owned)
+        self.nav(b, ids.BTN_PLAYROUTE)
         b = s.btn(row, ids.BTN_PLAYLIST, pw, [("btn_update", eq(ids.PL_STATE, "update")),
                                                ("btn_saving", eq(ids.PL_STATE, "saving")),
                                                ("btn_save", "!" + either(eq(ids.PL_STATE, "update"),
@@ -726,7 +747,9 @@ class Home:
         image(tile, "ui/dots_tile.png", 0, 0, tw, th, visible=is_["missing"])
         image(tile, "ui/lock.png", (tw - 64) // 2, (th - 64) // 2, 64, 64, visible=is_["missing"])
         image(tile, "ui/shade_tile.png", 0, 0, tw, th, visible="!" + is_["missing"])
-        p = ctl(tile, "progress", ids.stop_progress(n), 0, th - 6, tw, 6, eq(ids.stop(n, "eps"), 1))
+        bar, has_fill = eq(ids.stop(n, "eps"), 1), eq(ids.stop(n, "fill"), 1)
+        fill(tile, 0, th - 6, tw, 6, "B3000000", both(bar, "!" + has_fill))   # 0%: the track only
+        p = ctl(tile, "progress", ids.stop_progress(n), 0, th - 6, tw, 6, both(bar, has_fill))
         sub(p, "texturebg", WHITE_TEX, colordiffuse="B3000000")
         sub(p, "midtexture", WHITE_TEX, colordiffuse=RED)
         image(tile, "ui/frame_missing.png", 0, 0, tw, th, visible=both(is_["missing"], "!" + nxt, "!" + foc))
@@ -837,7 +860,7 @@ class Home:
 # -- detail dialog -------------------------------------------------------------------------
 
 class Detail:
-    SX, SY, SW, SH = 260, 130, 1400, 820
+    SX, SY, SW, SH = 120, 130, 1680, 820   # wide enough for five buttons (a watched series)
 
     def __init__(self, skin: Skin):
         self.s = skin
@@ -890,27 +913,44 @@ class Detail:
         image(g, info(ids.D_META), cx0, my - 4, colw, 36, MUTED, full(ids.D_META), aspect="keep", align="left",
               aligny="top")
         label(g, info(ids.D_METATEXT), cx0, my - 8, colw, 40, "font13", MUTED, "left", "center", empty(ids.D_META))
-        label(g, info(ids.D_STATUSLINE), cx0, my + 40, colw, 40, "font13", FG, "left", "center")
-        ey = my + 96
-        eps = ctl(g, "progress", ids.D_EPS, cx0, ey, 360, 6, full(ids.D_EPSTEXT))
+        # Status line, or in its place the episode bar with its text ("2 of 6
+        # episodes watched"; the status line is empty then, so nothing repeats).
+        label(g, info(ids.D_STATUSLINE), cx0, my + 40, colw, 40, "font13", FG, "left", "center",
+              full(ids.D_STATUSLINE))
+        ey = my + 57
+        has_eps, has_fill = full(ids.D_EPSTEXT), eq(ids.D_EPSFILL, 1)
+        fill(g, cx0, ey, 360, 6, "14FFFFFF", both(has_eps, "!" + has_fill))   # 0%: the track only
+        eps = ctl(g, "progress", ids.D_EPS, cx0, ey, 360, 6, both(has_eps, has_fill))
         sub(eps, "texturebg", WHITE_TEX, colordiffuse="14FFFFFF")
         sub(eps, "midtexture", WHITE_TEX, colordiffuse=AMBER)
-        label(g, info(ids.D_EPSTEXT), cx0 + 380, ey - 17, 500, 40, "font13", MUTED, "left", "center",
-              full(ids.D_EPSTEXT))
-        row = grouplist(g, ids.D_BUTTONS, cx0, ey + 8, colw, BTN_H, gap=14)
-        cond_anim(row, full(ids.D_EPSTEXT), "slide", end="0,38", time=0)
+        label(g, info(ids.D_EPSTEXT), cx0 + 380, ey - 17, 600, 40, "font13", FG, "left", "center", has_eps)
+        row = grouplist(g, ids.D_BUTTONS, cx0, my + 104, colw, BTN_H, gap=14)
         play_keys = [("btn_resume", eq(ids.D_PLAY_LABEL, "resume")), ("btn_again", eq(ids.D_PLAY_LABEL, "again")),
                      ("btn_watch", eq(ids.D_PLAY_LABEL, "watch"))]
         faces = eq(ids.D_INTRO, 1)
         down = ids.D_FACES
+        owned = full(ids.D_PLAY_LABEL)
+        order = [ids.D_PLAY, ids.D_EPISODES, ids.D_PLAYROUTE, ids.D_MORE, ids.D_CLOSE]
+
+        def side(cid):
+            i = order.index(cid)
+            return {"left": order[i - 1] if i > 0 else None, "right": order[i + 1] if i < len(order) - 1 else None}
+
         b = s.btn(row, ids.D_PLAY, s.btn_width([k for k, _ in play_keys], icon=True), play_keys, primary=True,
-                  icon=True, visible=full(ids.D_PLAY_LABEL))
-        nav(b, down=down, right=ids.D_EPISODES)
+                  icon=True, visible=owned)
+        nav(b, down=down, **side(ids.D_PLAY))
         b = s.btn(row, ids.D_EPISODES, s.btn_width(["btn_episodes"]), [("btn_episodes", None)],
                   visible=eq(ids.D_TV, 1))
-        nav(b, down=down, left=ids.D_PLAY, right=ids.D_CLOSE)
+        nav(b, down=down, **side(ids.D_EPISODES))
+        b = s.btn(row, ids.D_PLAYROUTE, s.btn_width(["btn_routehere"]), [("btn_routehere", None)], visible=owned)
+        nav(b, down=down, **side(ids.D_PLAYROUTE))
+        b = s.btn(row, ids.D_MORE, s.btn_width(["btn_options"]), [("btn_options", None)], visible=owned)
+        nav(b, down=down, **side(ids.D_MORE))
         b = s.btn(row, ids.D_CLOSE, s.btn_width(["btn_close"]), [("btn_close", None)])
-        nav(b, down=down, left=ids.D_EPISODES)
+        nav(b, down=down, **side(ids.D_CLOSE))
+        widest = (s.btn_width([k for k, _ in play_keys], icon=True) + s.btn_width(["btn_episodes"])
+                  + s.btn_width(["btn_routehere"]) + s.btn_width(["btn_options"]) + s.btn_width(["btn_close"]) + 4 * 14)
+        assert widest <= colw, "detail buttons need {} px, the column has {}".format(widest, colw)
         # Characters introduced.
         s.word(g, "introducing", pxp, 566, MUTED, faces)
         s.faces_list(g, ids.D_FACES, pxp - 30, 590, self.SW - 2 * pxp + 60, 224, 224, False, up=ids.D_BUTTONS,

@@ -200,6 +200,61 @@ def focus_index(control_id: int, layout: Dict[str, Any]) -> int:
     return 0
 
 
+def chapter_target(c: int, layout: Dict[str, Any]) -> int:
+    """The focus target of chapter header c: its faces list, or its button when it has no debuts."""
+    chapters = layout.get("chapters") or []
+    if not 0 <= c < len(chapters):
+        return 0
+    return ids.chapter_faces(c) if int(chapters[c].get("debuts") or 0) > 0 else ids.chapter_button(c)
+
+
+def chapter_of_stop(n: int, layout: Dict[str, Any]) -> int:
+    for ch in layout.get("chapters") or []:
+        off, cnt = int(ch["offset"]), int(ch["count"])
+        if off <= n < off + cnt:
+            return int(ch["c"])
+    return -1
+
+
+def chapter_jump(control_id: int, layout: Dict[str, Any], step: int, has_finale: bool = False) -> int:
+    """Where Page Up/Down (and Left/Right on the road) go from `control_id`:
+    step -1 to the chapter header above (from a stop, its own chapter's
+    header; from the first header, the controls row), step +1 to the next
+    header below (from the last chapter, the finale). 0 when there is nowhere
+    to go."""
+    chapters = layout.get("chapters") or []
+    if not chapters:
+        return 0
+    last = len(chapters) - 1
+    n = ids.stop_index(control_id)
+    c = ids.chapter_index(control_id)
+    if n >= 0:
+        cur = chapter_of_stop(n, layout)
+        if cur < 0:
+            return 0
+        if step < 0:
+            return chapter_target(cur, layout)
+        nxt = cur + 1
+    elif c >= 0:
+        if step < 0:
+            return chapter_target(c - 1, layout) if c > 0 else ids.CONTROLS_ROW
+        nxt = c + 1
+    elif control_id in (ids.FINALE, ids.FINALE_BTN):
+        return chapter_target(last, layout) if step < 0 else 0
+    else:
+        # Hero and controls row: only down, to the first chapter.
+        return chapter_target(0, layout) if step > 0 else 0
+    if nxt <= last:
+        return chapter_target(nxt, layout)
+    return ids.FINALE_BTN if has_finale else 0
+
+
+def on_map(control_id: int) -> bool:
+    """A chapter header, a stop or the finale (Back from there goes to the route tabs)."""
+    return (ids.stop_index(control_id) >= 0 or ids.chapter_index(control_id) >= 0
+            or control_id in (ids.FINALE, ids.FINALE_BTN))
+
+
 # -- faces ------------------------------------------------------------------------
 
 
@@ -313,6 +368,9 @@ def home(state: PathState, layout: Dict[str, Any], manifest: Dict[str, Any], art
         props[ids.HERO_METATEXT] = EMPTY_ROUTE_TEXT
     props[ids.HERO_EPSTEXT] = eps_text(nu)
     progress[ids.HERO_EPS] = eps_percent(nu)
+    props[ids.HERO_EPSFILL] = "1" if progress[ids.HERO_EPS] > 0 else ""
+    n_next = stop_of_key(layout, nu.key if nu else None)
+    props[ids.NEXT_STOP] = str(ids.stop_button(n_next)) if n_next >= 0 else ""
 
     # Saga stats.
     watched, owned, total = logic.counts(state)
@@ -360,6 +418,7 @@ def home(state: PathState, layout: Dict[str, Any], manifest: Dict[str, Any], art
         bar = bool(node and node.status == IN_PROGRESS and node.episodes and node.episodes.owned > 0)
         props[ids.stop(n, "eps")] = "1" if bar else ""
         progress[ids.stop_progress(n)] = eps_percent(node) if bar else 0
+        props[ids.stop(n, "fill")] = "1" if progress[ids.stop_progress(n)] > 0 else ""
         props[ids.saga_seg(n)] = seg_texture(status, is_next)
 
     # Ticker and finale.
@@ -457,8 +516,15 @@ def detail(node: NodeState, state: Optional[PathState], manifest: Dict[str, Any]
         ids.D_STATUSLINE: logic.card_status_line(node),
         ids.D_PLAY_LABEL: detail_play(node),
         ids.D_TV: "1" if node.type == "tv" and node.owned else "",
-        ids.D_EPSTEXT: eps_text(node),
+        ids.D_EPSTEXT: "",
+        ids.D_EPSFILL: "",
     }
+    if eps_text(node):
+        # The bar's text says it all ("2 of 6 episodes watched"); the status
+        # line above it would only repeat it.
+        p[ids.D_EPSTEXT] = "{} of {} episodes watched".format(node.episodes.watched, node.episodes.owned)
+        p[ids.D_STATUSLINE] = ""
+        p[ids.D_EPSFILL] = "1" if eps_percent(node) > 0 else ""
     faces = [face(ch, node, manifest, art) for ch in node.introduces]
     p[ids.D_INTRO] = "1" if faces else ""
     return DetailModel(node=node, props=p, faces=faces, eps_percent=eps_percent(node))

@@ -9,7 +9,9 @@ import xbmcaddon
 import xbmcgui
 import xbmcvfs
 
-ADDON = xbmcaddon.Addon()
+# Always Doomsday's own add-on, also when Doomsday Lists (plugin.video.doomsday)
+# runs this code: settings, sign-in and cache live with script.doomsday.
+ADDON = xbmcaddon.Addon("script.doomsday")
 ADDON_ID = ADDON.getAddonInfo("id")
 VERSION = ADDON.getAddonInfo("version")
 ADDON_PATH = xbmcvfs.translatePath(ADDON.getAddonInfo("path"))

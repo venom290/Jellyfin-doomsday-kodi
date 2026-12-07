@@ -32,6 +32,7 @@ CONTROLS = 103        # page child: route tabs and playlist
 CONTROLS_ROW = 130    # horizontal grouplist
 TAB_BASE = 131        # route tab i = TAB_BASE + i (pack route order), at most 8
 BTN_PLAYLIST = 141
+BTN_PLAYROUTE = 142   # play the route from the up-next title (left of BTN_PLAYLIST; hidden when nothing is owned)
 BTN_OPTIONS = 143
 
 FINALE = 9000         # page child: finale
@@ -85,7 +86,9 @@ D_BUTTONS = 200       # horizontal grouplist holding the buttons (default focus,
 D_PLAY = 201
 D_EPISODES = 202      # TV only: pick an episode
 D_CLOSE = 203
+D_PLAYROUTE = 204     # play the route from this title (owned only)
 D_EPS = 205           # progress control
+D_MORE = 206          # the title's action list (owned only)
 D_FACES = 210         # list of characters introduced
 
 # Property names ----------------------------------------------------------------
@@ -93,6 +96,7 @@ D_FACES = 210         # list of characters introduced
 # properties "<prefix>.d0" ... "<prefix>.d{K-1}"; unused slots are "".
 READY = "dd.ready"                # "1" once the first state is applied
 USER = "dd.user"                  # user name (skin font)
+NEXT_STOP = "dd.nextstop"         # stop button id of the up-next stop, or "" (Down from the controls row)
 
 HERO_BACKDROP = "hero.backdrop"   # URL or ""
 HERO_LOGO = "hero.logo"           # URL or ""
@@ -103,6 +107,7 @@ HERO_METATEXT = "hero.metatext"   # fallback text when no texture
 HERO_TAG = "hero.tag"             # upnext | continue | caughtup | ""
 HERO_PLAY = "hero.play"           # watch | resume | ""  (button hidden when "")
 HERO_EPSTEXT = "hero.eps"         # "1 of 2 episodes" or "" (bar hidden when "")
+HERO_EPSFILL = "hero.epsfill"     # "1" when the episode bar has a fill (a 0% bar draws only its track)
 HERO_EMPTY = "hero.empty"         # "1" when nothing on the route is owned
 HERO_ROUTENAME = "hero.routename" # shown as the title when hero.empty
 
@@ -140,6 +145,7 @@ def stop(n: int, name: str = "") -> str:
       s<n>.poster   URL ("" when far from focus)
       s<n>.road     media-relative road strip texture ("" when far from focus)
       s<n>.eps      "1" when the tile shows an episode bar (percent via stop_progress(n))
+      s<n>.fill     "1" when that bar has a fill (above 0%)
     """
     return "s{}".format(n) + ("." + name if name else "")
 
@@ -161,10 +167,11 @@ D_TITLE = "d.title"               # texture or ""
 D_TITLETEXT = "d.titletext"
 D_META = "d.meta"                 # texture or ""
 D_METATEXT = "d.metatext"
-D_STATUSLINE = "d.statusline"     # "2 of 6 episodes watched" etc.
+D_STATUSLINE = "d.statusline"     # "Ready to watch" etc.; "" when the episode bar shows (it carries the text)
 D_PLAY_LABEL = "d.play"           # watch | resume | again | "" (hidden)
 D_TV = "d.tv"                     # "1" for series (Episodes button)
-D_EPSTEXT = "d.eps"               # "" hides the bar
+D_EPSTEXT = "d.eps"               # "2 of 6 episodes watched"; "" hides the bar
+D_EPSFILL = "d.epsfill"           # "1" when the bar has a fill
 D_INTRO = "d.intro"               # "1" if the faces list has items
 
 # List item properties for character faces (chapter lists, detail dialog)

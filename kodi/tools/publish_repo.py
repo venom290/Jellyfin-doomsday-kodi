@@ -29,6 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 KODI = os.path.abspath(os.path.join(HERE, ".."))
 DIST = os.path.join(KODI, "dist", "repo")
 ADDON_ID = "script.doomsday"
+LISTS_ID = "plugin.video.doomsday"  # Doomsday Lists
 
 
 def git(*args, cwd=None, check=True, capture=False):
@@ -62,18 +63,19 @@ def checkout(remote: str, branch: str, work: str) -> None:
 
 def seed_old_builds(work: str) -> None:
     """Put the published add-on zips back in dist so build_repo.py keeps them."""
-    src = os.path.join(work, ADDON_ID)
-    if not os.path.isdir(src):
-        os.makedirs(src)
-    dst = os.path.join(DIST, ADDON_ID)
-    os.makedirs(dst, exist_ok=True)
-    # Only what is published counts as an old build, not local test builds.
-    for f in os.listdir(dst):
-        if f.endswith(".zip"):
-            os.remove(os.path.join(dst, f))
-    for f in os.listdir(src):
-        if f.endswith(".zip") and not os.path.exists(os.path.join(dst, f)):
-            shutil.copy2(os.path.join(src, f), os.path.join(dst, f))
+    for aid in (ADDON_ID, LISTS_ID):
+        src = os.path.join(work, aid)
+        if not os.path.isdir(src):
+            os.makedirs(src)
+        dst = os.path.join(DIST, aid)
+        os.makedirs(dst, exist_ok=True)
+        # Only what is published counts as an old build, not local test builds.
+        for f in os.listdir(dst):
+            if f.endswith(".zip"):
+                os.remove(os.path.join(dst, f))
+        for f in os.listdir(src):
+            if f.endswith(".zip") and not os.path.exists(os.path.join(dst, f)):
+                shutil.copy2(os.path.join(src, f), os.path.join(dst, f))
 
 
 # Other things published on the same branch, left alone (the Jellyfin plugin

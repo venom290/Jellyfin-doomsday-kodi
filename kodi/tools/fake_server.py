@@ -20,6 +20,12 @@ fields Client, Device, DeviceId and Version in the header, as Jellyfin does):
   POST /Sessions/Logout                   revokes a token issued above
 Tokens issued by sign-in are new per sign-in; --token stays valid always.
 --no-plugin answers 404 for every /Doomsday/ path (plugin not installed).
+
+Played state (Jellyfin 10.9+ API), so the map changes after "Mark watched":
+  POST   /UserPlayedItems/{itemId}?userId=   mark a movie, an episode or a whole
+  DELETE /UserPlayedItems/{itemId}?userId=   series (all its episodes) played /
+                                             unplayed; /routes and /Shows/{id}/Episodes
+                                             follow.
 """
 
 import argparse
@@ -71,6 +77,8 @@ class Library:
             else:
                 st = "owned"
             self.status[k] = st
+        self.ep_played = {}     # episode id -> played, once a series was marked
+        self.marked_tv = set()  # series node keys whose episodes were marked
 
     def node_state(self, n):
         st = self.status.get(n["key"], "owned")
@@ -82,6 +90,9 @@ class Library:
             if n["type"] == "tv":
                 owned = 6 if n["key"] != "what-if" else 9
                 w = owned if st == "watched" else (2 if st == "inProgress" else 0)
+                if n["key"] in self.marked_tv:
+                    eps = self.episodes(n)
+                    owned, w = len(eps), sum(1 for e in eps if e["UserData"]["Played"])
                 d["Episodes"] = {"Watched": w, "Owned": owned}
         intro = []
         for c in n.get("introduces") or []:
@@ -126,6 +137,45 @@ class Library:
             if gid("item", n["key"]).replace("-", "") == item_id.replace("-", "").lower():
                 return n
         return None
+
+    # -- played state (POST / DELETE /UserPlayedItems/{itemId}) ----------------------
+
+    def episodes(self, n):
+        """A series node's episodes (6 per season), with played state."""
+        st = self.status.get(n["key"])
+        marks = self.ep_played
+        items = []
+        for s in n.get("seasons") or [1]:
+            for e in range(1, 7):
+                eid = gid("ep", n["key"], s, e).replace("-", "")
+                played = marks.get(eid, st == "watched" or (st == "inProgress" and e <= 2))
+                items.append({"Id": eid, "Name": "Episode %d" % e, "ParentIndexNumber": s, "IndexNumber": e,
+                              "UserData": {"Played": played}})
+        return items
+
+    def mark(self, item_id, played):
+        """Mark a movie, a series (all its episodes) or one episode played or
+        unplayed; a series' status follows its episodes. False if unknown."""
+        nid = item_id.replace("-", "").lower()
+        n = self.by_item(nid)
+        if n and n["type"] != "tv":
+            self.status[n["key"]] = "watched" if played else "owned"
+            return True
+        targets = [n] if n else [x for x in self.nodes if x["type"] == "tv" and
+                                 any(e["Id"] == nid for e in self.episodes(x))]
+        if not targets:
+            return False
+        for show in targets:
+            for e in self.episodes(show):  # pin every episode first: defaults follow the status
+                self.ep_played.setdefault(e["Id"], e["UserData"]["Played"])
+            for e in self.episodes(show):
+                if n or e["Id"] == nid:
+                    self.ep_played[e["Id"]] = played
+            w = sum(1 for e in self.episodes(show) if e["UserData"]["Played"])
+            total = len(self.episodes(show))
+            self.status[show["key"]] = "watched" if w == total else ("inProgress" if w else "owned")
+            self.marked_tv.add(show["key"])
+        return True
 
 
 def placeholder(text: str, w: int, h: int, seed: str, kind: str) -> bytes:
@@ -304,14 +354,35 @@ class Handler(BaseHTTPRequestHandler):
             n = lib.by_item(m.group(1))
             if not n:
                 return self.send(404)
-            st = lib.status.get(n["key"])
-            items = []
-            for s in n.get("seasons") or [1]:
-                for e in range(1, 7):
-                    played = st == "watched" or (st == "inProgress" and e <= 2)
-                    items.append({"Id": gid("ep", n["key"], s, e).replace("-", ""), "Name": "Episode %d" % e,
-                                  "ParentIndexNumber": s, "IndexNumber": e, "UserData": {"Played": played}})
+            items = lib.episodes(n)
             return self.send(200, {"Items": items, "TotalRecordCount": len(items)})
+        return self.send(404)
+
+    def played_state(self, played):
+        """POST (played) / DELETE (unplayed) /UserPlayedItems/{itemId}?userId=, as Jellyfin 10.9+."""
+        u = urlparse(self.path)
+        m = re.match(r"^/UserPlayedItems/([0-9a-fA-F-]+)$", u.path)
+        if not m:
+            return False
+        if not self.authed():
+            self.send(401)
+            return True
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if q.get("userId", USER_ID).replace("-", "").lower() != USER_ID:
+            self.send(400, {"error": "unknown user"})
+            return True
+        with self.state_lock:
+            ok = self.lib.mark(m.group(1), played)
+        if not ok:
+            self.send(404)
+            return True
+        self.send(200, {"Played": played, "PlaybackPositionTicks": 0, "PlayCount": 1 if played else 0,
+                        "Key": m.group(1).replace("-", "").lower(), "ItemId": m.group(1)})
+        return True
+
+    def do_DELETE(self):
+        if self.played_state(False):
+            return
         return self.send(404)
 
     def do_POST(self):
@@ -347,6 +418,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404)
         if not self.authed():
             return self.send(401)
+        if self.played_state(True):
+            return
         if p == "/Sessions/Logout":
             tok = self.auth_fields().get("Token")
             with self.state_lock:
