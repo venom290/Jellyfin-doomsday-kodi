@@ -1,0 +1,21 @@
+[
+  {
+    "guid": "81b22e4d-41fe-45f9-a86b-3600b32c8bd4",
+    "name": "Doomsday",
+    "category": "General",
+    "versions": [
+      {
+        "version": "1.0.1.1",
+        "changelog": "Doomsday 1.0.1 built from Jellyfin-doomsday-kodi (a05ab23).",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://venom290.github.io/Jellyfin-doomsday-kodi/jellyfin/doomsday_1.0.1.1.zip",
+        "checksum": "704188c3616a2301245174c29e29b7be",
+        "timestamp": "2026-12-07T06:10:06Z"
+      }
+    ],
+    "owner": "venom290",
+    "description": "The MCU as a road map of watch orders, with native playlists and a countdown to Avengers: Doomsday. Built from Jellyfin-doomsday-kodi, a fork of tjklint/jellyfin-doomsday that also serves Doomsday for Kodi.",
+    "overview": "Walk the MCU as a map. Owned titles unlock, watched ones light up, and any route becomes a playlist.",
+    "imageUrl": "https://raw.githubusercontent.com/tjklint/jellyfin-doomsday/main/docs/media/plugin-card.jpg"
+  }
+]
