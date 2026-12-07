@@ -3,11 +3,13 @@
 The dialog only shows a bind.DetailModel and reports what was chosen (an
 action id from ui/actions.py); the home window does the playing, so playback
 has one owner. MORE opens the title's action list over the sheet; picking
-one closes the sheet and reports it.
+one closes the sheet and reports it. What needs a request (a series' next
+episode) is fetched once the sheet is open and filled in when it arrives.
 """
 
 import os
-from typing import List, Optional, Sequence
+import threading
+from typing import Callable, Dict, List, Optional, Sequence
 
 import xbmc
 import xbmcgui
@@ -23,6 +25,8 @@ ROUTE = actions.ROUTE_FROM_HERE
 BUTTONS = {ids.D_PLAY: PLAY, ids.D_EPISODES: EPISODES, ids.D_PLAYROUTE: ROUTE}
 
 PLAY_WORDS = {"watch": "Watch", "resume": "Resume", "again": "Watch again"}
+
+Later = Callable[[], Dict[str, str]]   # blocking work that returns more properties for the open sheet
 
 
 def skin_file(name: str) -> str:
@@ -58,11 +62,15 @@ def face_items(faces: Sequence[bind.Face]) -> List[xbmcgui.ListItem]:
 class DetailDialog(xbmcgui.WindowXMLDialog):
     """Construct with (XML, util.ADDON_PATH, "Default", "1080i"), then setup(model)."""
 
-    def setup(self, model: bind.DetailModel, more: Optional[List[actions.Action]] = None) -> None:
+    def setup(self, model: bind.DetailModel, more: Optional[List[actions.Action]] = None,
+              later: Optional[Later] = None, focus: int = 0) -> None:
         self.model = model
         self.more = list(more or [])
+        self.later = later
+        self.start_focus = focus
         self.choice = None  # type: Optional[str]
         self._inited = False
+        self.closed = threading.Event()
 
     def onInit(self) -> None:
         if self._inited:
@@ -89,7 +97,22 @@ class DetailDialog(xbmcgui.WindowXMLDialog):
             target = ids.D_EPISODES
         else:
             target = ids.D_CLOSE
-        focus_control(self, target)
+        if not (self.start_focus and focus_control(self, self.start_focus, 3)):
+            focus_control(self, target)
+        if self.later is not None:
+            t = threading.Thread(target=self._fill_later, name="doomsday-detail")
+            t.daemon = True
+            t.start()
+
+    def _fill_later(self) -> None:
+        try:
+            props = self.later() or {}
+        except Exception as e:  # the sheet works without it
+            util.log("detail: {!r}".format(e), xbmc.LOGWARNING)
+            return
+        if not self.closed.is_set():
+            for k, v in props.items():
+                self.setProperty(k, v)
 
     def onClick(self, control_id: int) -> None:
         if control_id in BUTTONS:
@@ -131,14 +154,18 @@ def focus_control(win, control_id: int, tries: int = 10) -> bool:
     return False
 
 
-def show(model: bind.DetailModel, more: Optional[List[actions.Action]] = None) -> Optional[str]:
+def show(model: bind.DetailModel, more: Optional[List[actions.Action]] = None,
+         later: Optional[Later] = None, focus: int = 0) -> Optional[str]:
     """Open the sheet for a title; returns the chosen action id (ui/actions.py) or None.
-    `more`: the title's action list for MORE."""
+    `more`: the title's action list for MORE. `later`: run on a worker thread
+    once the sheet is open; the properties it returns are set while the sheet
+    is still open. `focus`: a button to start on instead of the first one."""
     if not os.path.exists(skin_file(XML)):
         return _fallback(model, more)
     dlg = DetailDialog(XML, util.ADDON_PATH, "Default", "1080i")
-    dlg.setup(model, more)
+    dlg.setup(model, more, later, focus)
     dlg.doModal()
+    dlg.closed.set()
     choice = dlg.choice
     del dlg
     return choice

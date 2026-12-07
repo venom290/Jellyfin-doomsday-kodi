@@ -20,17 +20,19 @@ OPEN_IN_LIBRARY = "library"      # Kodi's own info dialog (Jellyfin for Kodi syn
 DETAILS = "details"
 OPTIONS = "options"              # the map's options menu (refresh, missing titles, ...)
 
-OPTIONS_LABEL = "More options…"
+OPTIONS_LABEL = "Options…"        # the MORE button keeps its label; this is the list item
+OPTIONS_HEADING = "Options"       # the options menu's heading
 
 Action = Tuple[str, str]  # (id, label)
 
 
 def title_actions(node: Optional[NodeState], in_library: bool = False, can_play: bool = True,
                   in_detail: bool = False) -> List[Action]:
-    """The list for `node`, in this order: Resume or Play; Play from the
-    beginning (when started); Choose episode (series); Play route from here;
-    Mark watched / Mark unwatched; Open in Kodi library (when synced);
-    Details (not from the detail dialog itself); More options…."""
+    """The list for `node`, in this order: Resume, Watch or Watch again (the
+    buttons' words); Play from the beginning (when started); Choose episode
+    (series); Play route from here; Mark watched / Mark unwatched; Open in
+    Kodi library (when synced); Details (not from the detail dialog itself);
+    Options…."""
     out: List[Action] = []
     if node is None:
         return [(OPTIONS, OPTIONS_LABEL)]
@@ -38,7 +40,7 @@ def title_actions(node: Optional[NodeState], in_library: bool = False, can_play:
     tv = node.type == "tv"
     if owned and can_play:
         started = node.status == IN_PROGRESS
-        out.append((PLAY, "Resume" if started else ("Watch again" if node.status == WATCHED else "Play")))
+        out.append((PLAY, "Resume" if started else ("Watch again" if node.status == WATCHED else "Watch")))
         if started:
             out.append((PLAY_FROM_START, "Play from the beginning"))
         if tv:

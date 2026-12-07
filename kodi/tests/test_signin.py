@@ -216,7 +216,7 @@ def test_password_dialog_flow(fake_server, monkeypatch, profile):
     port = fake_server.url.rsplit(":", 1)[1]
     script = DialogScript(monkeypatch)
     (script.expect("input", "127.0.0.1:" + port)
-           .expect("select", 1)                        # Username and password
+           .expect("select", 1)                        # User name and password
            .expect("select", 0)                        # tester (from /Users/Public)
            .expect("input", "nope")                    # wrong password
            .expect("yesno", True)                      # Try again

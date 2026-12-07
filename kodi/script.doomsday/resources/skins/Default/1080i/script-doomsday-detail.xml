@@ -347,7 +347,7 @@
       <control type="label">
         <left>790</left>
         <top>350</top>
-        <width>600</width>
+        <width>830</width>
         <height>40</height>
         <visible>!String.IsEmpty(Window.Property(d.eps))</visible>
         <label>$INFO[Window.Property(d.eps)]</label>
@@ -378,7 +378,6 @@
             <texturenofocus border="12" colordiffuse="FFE62429">ui/btn.png</texturenofocus>
             <label />
             <font>font13</font>
-            <ondown>210</ondown>
             <onright>202</onright>
           </control>
           <control type="image">
@@ -453,7 +452,6 @@
             <texturenofocus border="12" colordiffuse="990A0A0B">ui/btn.png</texturenofocus>
             <label />
             <font>font13</font>
-            <ondown>210</ondown>
             <onleft>201</onleft>
             <onright>204</onright>
           </control>
@@ -500,7 +498,6 @@
             <texturenofocus border="12" colordiffuse="990A0A0B">ui/btn.png</texturenofocus>
             <label />
             <font>font13</font>
-            <ondown>210</ondown>
             <onleft>202</onleft>
             <onright>206</onright>
           </control>
@@ -547,7 +544,6 @@
             <texturenofocus border="12" colordiffuse="990A0A0B">ui/btn.png</texturenofocus>
             <label />
             <font>font13</font>
-            <ondown>210</ondown>
             <onleft>204</onleft>
             <onright>203</onright>
           </control>
@@ -593,7 +589,6 @@
             <texturenofocus border="12" colordiffuse="990A0A0B">ui/btn.png</texturenofocus>
             <label />
             <font>font13</font>
-            <ondown>210</ondown>
             <onleft>206</onleft>
           </control>
           <control type="image">
@@ -643,6 +638,8 @@
         <orientation>horizontal</orientation>
         <scrolltime tween="cubic" easing="out">200</scrolltime>
         <onup>200</onup>
+        <onleft>noop</onleft>
+        <onright>noop</onright>
         <itemlayout width="184" height="224">
           <control type="group">
             <left>30</left>

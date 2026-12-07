@@ -152,8 +152,10 @@ def build(nodes: Sequence[NodeState], start_key: str, skip_watched: bool,
     return q
 
 
-def summary(started: Sequence[Entry], skipped: int, more: bool) -> str:
-    """The notification once the queue plays: "Playing 12 titles from Guardians of the Galaxy"."""
+def summary(started: Sequence[Entry], skipped: int, more: bool, skip_watched: bool = False) -> str:
+    """The notification once the queue plays: "Playing 12 titles from Guardians
+    of the Galaxy" (Play route from here), or "Playing 12 titles from up next,
+    skipping what you’ve watched" (PLAY ROUTE, skip_watched)."""
     if not started:
         return ""
     titles = []
@@ -161,9 +163,12 @@ def summary(started: Sequence[Entry], skipped: int, more: bool) -> str:
         if e.node.key not in [t.key for t in titles]:
             titles.append(e.node)
     n = len(titles)
-    text = "Playing {} {} from {}".format(n, "title" if n == 1 else "titles", titles[0].title)
+    text = "Playing {} {} from {}".format(n, "title" if n == 1 else "titles",
+                                          "up next" if skip_watched else titles[0].title)
     if more:
         text += " (the first {} videos)".format(len(started))
+    if skip_watched:
+        text += ", skipping what you’ve watched"
     if skipped:
         text += " · {} skipped, not in the Kodi library yet".format(skipped)
     return text

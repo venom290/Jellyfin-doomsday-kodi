@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.join(ROOT, "kodi", "tools"))
 
 from doomsday.api.doomsday import DoomsdayApi  # noqa: E402
 from doomsday.api.http import JellyfinClient  # noqa: E402
-from doomsday.core.models import PathState, PlaylistSyncResult  # noqa: E402
+from doomsday.core.models import Episodes, NodeState, PathState, PlaylistSyncResult  # noqa: E402
 from doomsday.ui import bind, ids  # noqa: E402
 
 
@@ -474,6 +474,17 @@ def test_playlist_states():
     assert p[ids.PL_STATE] == "update" and "[COLOR FFFF6B5E]" in p[ids.PL_NOTE]
     none = PlaylistSyncResult(name="", item_count=0, outcome="nothingOwned")
     assert bind.playlist_props(0, result=none) == {ids.PL_STATE: "save", ids.PL_NOTE: bind.PL_NOTHING_OWNED}
+    # The note under the row is about the Save as playlist button, not PLAY ROUTE.
+    assert bind.PL_DEFAULT_NOTE.startswith("Save as playlist")
+
+
+def test_playlist_done_notification():
+    res = PlaylistSyncResult(name="Marvel · Release order", item_count=54, outcome="created", playlist_id="x")
+    assert bind.playlist_done_text(res) == "Playlist saved: Marvel · Release order (54 items)"
+    res = PlaylistSyncResult(name="n", item_count=1, outcome="updated", playlist_id="x")
+    assert bind.playlist_done_text(res) == "Playlist updated: n (1 item)"
+    assert bind.playlist_done_text(PlaylistSyncResult(name="", item_count=0, outcome="nothingOwned")) == ""
+    assert bind.playlist_done_text(None) == ""
 
 
 def test_detail(pack, layout, manifest, art):
@@ -501,6 +512,18 @@ def test_detail(pack, layout, manifest, art):
     movie = next(n for n in st.nodes if n.type == "movie" and n.status == "owned")
     dm = bind.detail(movie, st, manifest, art)
     assert dm.props[ids.D_STATUSLINE] == "Ready to watch" and dm.props[ids.D_EPSTEXT] == ""
+
+
+def test_detail_episode_line_names_the_next_episode():
+    loki = NodeState(key="loki-1", title="Loki (Season 1)", year=2021, type="tv", tmdb=1, status="inProgress",
+                     seasons=[1], item_id="s", episodes=Episodes(2, 6))
+    ep = {"Id": "e3", "ParentIndexNumber": 1, "IndexNumber": 3}
+    assert bind.detail_eps_text(loki) == "2 of 6 episodes watched"
+    assert bind.detail_eps_text(loki, ep) == "2 of 6 episodes watched · next: S1 E3"
+    loki.episodes = Episodes(6, 6)   # all watched: WATCH AGAIN, nothing "next"
+    assert bind.detail_eps_text(loki, ep) == "6 of 6 episodes watched"
+    loki.episodes = None
+    assert bind.detail_eps_text(loki, ep) == ""
 
 
 def test_every_route_binds(pack, assets, manifest, art):

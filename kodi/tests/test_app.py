@@ -147,7 +147,7 @@ def test_unreachable_then_sign_in_another_way(fake_server, home, monkeypatch):
     script = DialogScript(monkeypatch)
     (script.expect("select", 2)                        # Sign in another way
            .expect("input", "127.0.0.1:" + port)
-           .expect("select", 1)                        # Username and password
+           .expect("select", 1)                        # User name and password
            .expect("select", 0)                        # tester
            .expect("input", "doomsday"))
     a = App.start()
@@ -219,3 +219,12 @@ def test_sign_out_borrowed_never_logs_jf4k_out(fake_server, home, monkeypatch):
     assert sess.load_own(util.PROFILE) is None
     # The borrowed sign-in still works.
     assert a.api.me()["Name"] == "tester"
+
+
+def test_connection_check_names_the_borrowed_user(fake_server, home):
+    # Jellyfin for Kodi's data.json has only the user id; the check shows the name the server gives.
+    from doomsday.ui import check
+    write_jf4k(home, fake_server.url, fake_server.token)
+    text = check.report()
+    assert "Signed in to Fake Jellyfin at {} as tester".format(fake_server.url) in text
+    assert USER not in text and fake_server.token not in text

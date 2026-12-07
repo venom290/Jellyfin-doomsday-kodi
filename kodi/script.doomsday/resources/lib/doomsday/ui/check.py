@@ -26,9 +26,17 @@ def _client(s: sess.Session) -> JellyfinClient:
                           version=util.VERSION, timeout=10)
 
 
+OK = "[COLOR FF5CE39A]OK[/COLOR]    "
+
+
+def signed_in(s: sess.Session) -> str:
+    """'Signed in to Home at http://… as Anna'; the user id only when no name is known."""
+    return "Signed in to {} at {} as {}".format(s.server_name or "a server", s.server, s.user_name or s.user_id)
+
+
 def report() -> str:
     lines: List[str] = []
-    ok = lambda m: lines.append("[COLOR FF5CE39A]OK[/COLOR]    " + m)  # noqa: E731
+    ok = lambda m: lines.append(OK + m)  # noqa: E731
     bad = lambda m: lines.append("[COLOR FFFF6B5E]FAIL[/COLOR]  " + m)  # noqa: E731
     info = lambda m: lines.append("      " + m)  # noqa: E731
     head = lambda m: lines.append("\n[B]{}[/B]".format(m))  # noqa: E731
@@ -55,9 +63,10 @@ def report() -> str:
         except Exception as e:  # disabled add-ons raise here
             bad("Installed but not readable: {}".format(e))
     borrowed = sess.load_jf4k(util.translate("special://profile/addon_data/"))
+    first_jf4k = len(lines)   # the line of borrowed[0]; its user name comes from the server below
     if borrowed:
         for s in borrowed:
-            ok("Signed in to {} at {} as {}".format(s.server_name or "a server", s.server, s.user_name or s.user_id))
+            ok(signed_in(s))
     else:
         bad("No signed-in server found in Jellyfin for Kodi's data.json")
     db = util.translate("special://database/jellyfin.db")
@@ -87,7 +96,12 @@ def report() -> str:
         return "\n".join(lines)
     try:
         me = api.me()
-        ok("Doomsday plugin answered; signed in as {}".format(me.get("Name") or me.get("UserId")))
+        name = str(me.get("Name") or "")
+        if name and s.borrowed and not s.user_name:
+            # Jellyfin for Kodi's data.json keeps only the user id: show the name instead.
+            s.user_name = name
+            lines[first_jf4k] = OK + signed_in(s)
+        ok("Doomsday plugin answered; signed in as {}".format(name or me.get("UserId")))
     except HttpError as e:
         if e.not_found:
             bad("Doomsday plugin not found on the server (install it from the plugin catalogue)")

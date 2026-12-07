@@ -256,7 +256,8 @@ def test_choose_episode(app, route, jdb, monkeypatch):
 
     def choose(heading, items, preselect=-1, useDetails=False, **kw):
         picked.update(heading=heading, labels=[i.getLabel() for i in items],
-                      label2=[i.getLabel2() for i in items], preselect=preselect, details=useDetails)
+                      label2=[i.getLabel2() for i in items], preselect=preselect, details=useDetails,
+                      builtins=list(xbmc.builtins))
         return 3
 
     script = DialogScript(monkeypatch)
@@ -268,6 +269,8 @@ def test_choose_episode(app, route, jdb, monkeypatch):
     assert picked["heading"].lower().count("season") == 1
     assert picked["labels"][:2] == ["S{}E1 · Episode 1".format(season), "S{}E2 · Episode 2".format(season)]
     assert picked["preselect"] == 0 and set(picked["label2"]) == {""}
+    # The episodes were fetched under the busy spinner, closed before the list opened.
+    assert picked["builtins"] == ["ActivateWindow(busydialognocancel)", "Dialog.Close(busydialognocancel)"]
     eps = player.episode_list(app.api.episodes(show.item_id, USER), show.seasons)
     assert xbmc.played == [jf4k.plugin_url(eps[3]["Id"]) + "&timestamp=0"]
 
@@ -313,7 +316,7 @@ def test_choose_episode_cancel(app, route, monkeypatch):
     show = first(route, type="tv", status="owned")
     script = DialogScript(monkeypatch)
     script.expect("select", -1)
-    assert not Playback(app, lambda: None).choose_episode(show)
+    assert Playback(app, lambda: None).choose_episode(show) is None   # backed out (the sheet reopens)
     assert opens() == [] and xbmc.played == []
 
 
@@ -456,7 +459,7 @@ def test_play_route_queues_library_items_in_route_order(app, route, jdb, monkeyp
     owned_after = rq.build(route.nodes, nu.key, True, lambda n: app.api.episodes(n.item_id, USER),
                            lambda e: {"x": 1}, limit=10_000)
     assert res.skipped == len(owned_after.entries) - 4 and not res.more   # only what Kodi plays counts to the cap
-    assert res.summary.startswith("Playing 3 titles from {}".format(nu.title))
+    assert res.summary.startswith("Playing 3 titles from up next, skipping what you’ve watched")
     assert "skipped, not in the Kodi library yet" in res.summary
     assert pb.tracker.armed and xbmc.played == []
 
