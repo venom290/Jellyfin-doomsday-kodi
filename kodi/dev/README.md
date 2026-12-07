@@ -8,7 +8,7 @@ screenshotted without a TV. Several instances can run at once: set `KODI_INST`
 python3 kodi/tools/fake_server.py --port 8096 &      # stand-in Jellyfin + Doomsday plugin
 KODI_INST=1 kodi/dev/jf4k_profile.sh                 # pretend Jellyfin for Kodi is signed in
 KODI_INST=1 kodi/dev/start.sh                        # Kodi with Doomsday linked from the tree
-KODI_INST=1 kodi/dev/builtin.sh 'RunScript(script.doomsday)'   # open the map (RunAddon/ExecuteAddon open the widget menu)
+KODI_INST=1 kodi/dev/builtin.sh 'RunScript(script.doomsday)'   # open the map (RunAddon does too; the widget menu is plugin://script.doomsday/widgets/)
 KODI_INST=1 kodi/dev/rpc.sh Input.Down               # drive it (Input.Up/Left/Right/Select/Back)
 KODI_INST=1 kodi/dev/focus.sh                        # what has focus
 KODI_INST=1 kodi/dev/shot.sh /tmp/shot.png 50        # screenshot at 50%

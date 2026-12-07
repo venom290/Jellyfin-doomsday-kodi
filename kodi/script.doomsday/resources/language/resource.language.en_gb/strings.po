@@ -93,3 +93,11 @@ msgstr ""
 msgctxt "#32132"
 msgid "How many titles the Next on the route widget lists after the one up next."
 msgstr ""
+
+msgctxt "#32133"
+msgid "Browse the lists"
+msgstr ""
+
+msgctxt "#32134"
+msgid "Opens the Doomsday lists in Videos. From there, add a list to favourites (context menu, then Add to favourites), or note its path for a widget."
+msgstr ""

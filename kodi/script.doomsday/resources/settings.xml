@@ -66,6 +66,16 @@
           </constraints>
           <control type="spinner" format="integer"/>
         </setting>
+        <setting id="widget_browse" type="action" label="32133" help="32134">
+          <level>0</level>
+          <data>ActivateWindow(Videos,plugin://script.doomsday/widgets/,return)</data>
+          <constraints>
+            <allowempty>true</allowempty>
+          </constraints>
+          <control type="button" format="action">
+            <close>true</close>
+          </control>
+        </setting>
       </group>
     </category>
   </section>

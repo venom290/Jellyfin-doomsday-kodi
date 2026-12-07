@@ -1,14 +1,16 @@
 """Doomsday on the home screen: the add-on's plugin side (plugin://script.doomsday/).
 
-Skins show these listings as widgets; Kodi also lists the root under Video
-add-ons.
+Skins show these listings as widgets. Kodi also lists the add-on under Video
+add-ons: opening it there (or with RunAddon, or from its info dialog) lists the
+root for the Videos window, and that opens the map instead (see `_by_hand`).
 
-    plugin://script.doomsday/                        menu: Open Doomsday, the lists, the routes, Countdown
+    plugin://script.doomsday/                        menu: the lists, the routes (open the map), Countdown
+    plugin://script.doomsday/widgets/                the same menu, also in the Videos window
     plugin://script.doomsday/?list=upnext            the title up next
     plugin://script.doomsday/?list=continue          titles in progress
     plugin://script.doomsday/?list=next              owned, unwatched titles after up next
     plugin://script.doomsday/?list=missing           titles not in your library
-    plugin://script.doomsday/?list=countdown         one item: "11 days until Avengers: Doomsday"
+    plugin://script.doomsday/?list=countdown         one item: "Avengers: Doomsday in 11 days"
     plugin://script.doomsday/?list=route&route=ID    every stop of a route
 
 The lists follow the route chosen under Settings > Home screen, else the last
@@ -27,7 +29,8 @@ Kodi library item Jellyfin for Kodi synced, via its jellyfin.db, else its own
 play route), tell Kodi we resolved nothing, and start that item ourselves
 (Player.Open on the library item). Kodi then plays the library item itself:
 Kodi's own resume point, and Jellyfin for Kodi reports progress as for any
-library playback. Titles you don't own, and the info items, open Doomsday.
+library playback. Titles you don't own, the routes and the countdown open
+Doomsday (`?action=open[&route=ID]`, which runs RunScript(script.doomsday,route=ID)).
 """
 
 import datetime as _dt
@@ -50,6 +53,7 @@ from .playback import jf4k
 ADDON_ID = "script.doomsday"
 BASE_URL = "plugin://{}/".format(ADDON_ID)
 OPEN_BUILTIN = "RunScript({})".format(ADDON_ID)
+VIDEOS_WINDOW = 10025
 PACKS_PATH = "/Doomsday/api/packs"
 
 CACHE_TTL_S = 60.0       # widgets on one screen share one fetch
@@ -150,6 +154,18 @@ def pick_pack(packs: Sequence[PackSummary], wanted: str = DEFAULT_PACK) -> Optio
 def days_left(release_date: str, today: _dt.date) -> int:
     """Calendar days from today to the release date (0 on the day, negative after)."""
     return (cdown.parse_date(release_date) - today).days
+
+
+def countdown_label(title: str, release_date: str, today: _dt.date) -> str:
+    """The countdown as a list item: 'Avengers: Doomsday in 11 days', '… out now'.
+    Title first and short, so it reads like the other items and fits a widget."""
+    try:
+        n = days_left(release_date, today)
+    except (ValueError, AttributeError):
+        return ""
+    if n <= 0:
+        return "{}: out now".format(title)
+    return "{} in {} day{}".format(title, n, "" if n == 1 else "s")
 
 
 def countdown_text(title: str, release_date: str, today: _dt.date) -> str:
@@ -505,9 +521,17 @@ def plugin_url(**params: str) -> str:
     return BASE_URL + ("?" + urllib.parse.urlencode(sorted(params.items())) if params else "")
 
 
-def open_url(key: str = "") -> str:
-    """Selecting this opens Doomsday (never plays anything)."""
-    return plugin_url(action="open", **({"key": key} if key else {}))
+def open_url(key: str = "", route: str = "") -> str:
+    """Selecting this opens Doomsday (never plays anything), on `route` if given."""
+    params = {k: v for k, v in (("key", key), ("route", route)) if v}
+    return plugin_url(action="open", **params)
+
+
+def open_builtin(route: str = "") -> str:
+    """RunScript(script.doomsday[,route=ID]): the map, on that route."""
+    if route and re.match(r"^[\w.-]+$", route):
+        return "RunScript({},route={})".format(ADDON_ID, route)
+    return OPEN_BUILTIN
 
 
 def node_art(api: DoomsdayApi, node: NodeState, addon_fanart: str = "") -> Dict[str, str]:
@@ -526,7 +550,7 @@ def node_entry(data: Data, node: NodeState, addon_fanart: str = "") -> Entry:
     state = data.state
     assert state is not None
     playable = node.owned
-    url = plugin_url(action="play", route=data.route, key=node.key) if playable else open_url(node.key)
+    url = plugin_url(action="play", route=data.route, key=node.key) if playable else open_url(node.key, data.route)
     info: Dict[str, Any] = {"title": node.title, "year": node.year, "tmdb": node.tmdb,
                             "mediatype": "tvshow" if node.type == "tv" else "movie",
                             "playcount": 1 if node.status == WATCHED else 0}
@@ -552,11 +576,11 @@ def finale_art(data: Data) -> Dict[str, str]:
     return art
 
 
-def countdown_entry(data: Data, today: _dt.date, label_prefix: str = "") -> Optional[Entry]:
+def countdown_entry(data: Data, today: _dt.date) -> Optional[Entry]:
     fin = (data.state.finale if data.state else None) or data.pack.finale
     if fin is None or not fin.release_date:
         return None
-    text = countdown_text(fin.title, fin.release_date, today)
+    text = countdown_label(fin.title, fin.release_date, today)
     if not text:
         return None
     try:
@@ -565,8 +589,8 @@ def countdown_entry(data: Data, today: _dt.date, label_prefix: str = "") -> Opti
         when = ""
     nu = logic.next_up(data.state) if data.state else None
     plot = " · ".join(b for b in (when, "Up next: " + nu.title if nu else "") if b)
-    return Entry(label=label_prefix + text, url=open_url(), plot=plot, art=finale_art(data),
-                 info={"title": label_prefix + text, "mediatype": "video"},
+    return Entry(label=text, url=open_url(), plot=plot, art=finale_art(data),
+                 info={"title": text, "mediatype": "video"},
                  props={"Doomsday.Countdown": str(max(0, days_left(fin.release_date, today)))})
 
 
@@ -583,17 +607,18 @@ def list_plot(state: Optional[PathState], which: str, count: int) -> str:
 
 
 def root_entries(data: Data, today: _dt.date, count: int, addon_art: Optional[Dict[str, str]] = None) -> List[Entry]:
+    """The lists (folders, for widgets), then one item per route that opens
+    the map on it, then the countdown."""
     art = dict(addon_art or {})
-    out = [Entry(label="Open Doomsday", url=open_url(), plot="The road to the finale, from your own library.",
-                 art=art)]
+    out: List[Entry] = []
     route_name = data.state.route.name if data.state else data.route
     for which, label in TITLE_LISTS:
         out.append(Entry(label=label, url=plugin_url(list=which), folder=True,
                          plot=" · ".join(b for b in (route_name, list_plot(data.state, which, count)) if b), art=art))
     for r in data.pack.routes:
-        out.append(Entry(label=r.name or r.id, url=plugin_url(list=ROUTE, route=r.id), folder=True,
-                         plot=r.description or "", art=art))
-    cd = countdown_entry(data, today, label_prefix="Countdown: ")
+        out.append(Entry(label=r.name or r.id, url=open_url(route=r.id),
+                         plot=r.description or "Open Doomsday on this route.", art=art))
+    cd = countdown_entry(data, today)
     if cd:
         out.append(cd)
     return out
@@ -636,6 +661,8 @@ def parse_args(argv: Sequence[str]) -> Tuple[int, Dict[str, str]]:
     m = re.match(r"^widget/(\w+)$", path)
     if m and "list" not in params and "action" not in params:
         params["list"] = m.group(1)
+    elif path in ("widget", "widgets") and not params:
+        params["menu"] = "1"
     return handle, params
 
 
@@ -758,8 +785,9 @@ def _list_item(xbmcgui, e: Entry):
     li.setProperty("IsPlayable", "true" if e.playable else "false")
     for k, v in (e.props or {}).items():
         li.setProperty(k, v)
-    if e.url != open_url():
-        li.addContextMenuItems([("Open Doomsday", OPEN_BUILTIN)])
+    if "action=open" not in e.url:
+        li.addContextMenuItems([("Open Doomsday", open_builtin(
+            (e.props or {}).get("Doomsday.Route", "")))])
     return li
 
 
@@ -816,10 +844,36 @@ def _release(handle: int) -> None:
         xbmc.sleep(RELEASE_PAUSE_MS)
 
 
-def _open(handle: int) -> None:
+def _open(handle: int, route: str = "") -> None:
     xbmc, _g, _p, util = _kodi()
     _release(handle)
-    util.log("widget: opening Doomsday")
+    util.log("widget: opening Doomsday" + (" on " + route if route else ""))
+    xbmc.executebuiltin(open_builtin(route))
+
+
+def _by_hand(params: Dict[str, str]) -> bool:
+    """The bare root, listed for the Videos window: someone opened the add-on
+    (Video add-ons, its info dialog, a RunAddon shortcut), so they get the
+    map, not a menu. Widgets list it with Home (or a skin dialog) active, and
+    `/widgets/` always gives the menu."""
+    xbmc, _g, _p, _u = _kodi()
+    return not params and bool(xbmc.getCondVisibility("Window.IsActive(videos)"))
+
+
+def _launch(handle: int) -> None:
+    """End the Videos window's listing and open the map. Opened from Video
+    add-ons, the window stays on that list, so leaving the map goes back to
+    it. Opened by RunAddon (a home shortcut, the add-on's info dialog), Kodi
+    opened the Videos window just for us and would fall back to its root, one
+    more Back away: close it first, so leaving the map goes back to where the
+    shortcut was. Both builtins run in order once Kodi has the failed listing."""
+    xbmc, _g, xbmcplugin, util = _kodi()
+    just_for_us = xbmc.getInfoLabel("Container.FolderPath").startswith(BASE_URL)
+    if handle >= 0:
+        xbmcplugin.endOfDirectory(handle, succeeded=False, updateListing=False, cacheToDisc=False)
+    util.log("widget: add-on opened{}; starting Doomsday".format(" by a shortcut" if just_for_us else ""))
+    if just_for_us:
+        xbmc.executebuiltin("Action(Back,{})".format(VIDEOS_WINDOW))
     xbmc.executebuiltin(OPEN_BUILTIN)
 
 
@@ -838,7 +892,7 @@ def _play(handle: int, params: Dict[str, str]) -> None:
         return
     node = data.state.node(key) if data.state and data.route == route else None
     if node is None or not node.owned:
-        _open(handle)  # not in the library (any more): the map explains
+        _open(handle, route)  # not in the library (any more): the map explains
         return
     try:
         target = find_target(data.api, data.session.user_id, node, util.translate("special://database/jellyfin.db"))
@@ -894,6 +948,8 @@ def run(argv: Sequence[str]) -> None:
     if action == "play":
         _play(handle, params)
     elif action == "open":
-        _open(handle)
+        _open(handle, params.get("route", ""))
+    elif _by_hand(params):
+        _launch(handle)
     else:
         _list(handle, params)

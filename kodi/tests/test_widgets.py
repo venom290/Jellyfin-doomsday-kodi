@@ -107,6 +107,14 @@ def test_countdown_text_counts_calendar_days():
     assert w.countdown_text(title, "soon", dt.date(2026, 12, 7)) == ""
 
 
+def test_countdown_label_puts_the_title_first():
+    title, rel = "Avengers: Doomsday", "2026-12-18"
+    assert w.countdown_label(title, rel, dt.date(2026, 12, 7)) == "Avengers: Doomsday in 11 days"
+    assert w.countdown_label(title, rel, dt.date(2026, 12, 17)) == "Avengers: Doomsday in 1 day"
+    assert w.countdown_label(title, rel, dt.date(2026, 12, 18)) == "Avengers: Doomsday: out now"
+    assert w.countdown_label(title, "soon", dt.date(2026, 12, 7)) == ""
+
+
 def test_notification_text():
     rel, day = "2026-12-18", dt.date(2026, 12, 7)
     assert w.notification_text("Avengers: Doomsday", rel, day, "Guardians of the Galaxy") == \
@@ -471,13 +479,55 @@ def test_root_listing(fake_server, profile, monkeypatch):
     w.run(["plugin://script.doomsday/", "1", "", "resume:false"])
     got = items(listed)
     labels = [li.getLabel() for _, li, _ in got]
-    assert labels[:5] == ["Open Doomsday", "Up next", "Continue watching", "Next on the route", "Not in your library"]
-    assert labels[5:8] == ["Release order", "Chronological", "Road to Doomsday"]
-    assert labels[8].startswith("Countdown: ") and "Avengers: Doomsday" in labels[8] and len(labels) == 9
+    assert labels[:4] == ["Up next", "Continue watching", "Next on the route", "Not in your library"]
+    assert labels[4:7] == ["Release order", "Chronological", "Road to Doomsday"]
+    assert labels[7].startswith("Avengers: Doomsday") and len(labels) == 8
     urls = [u for u, _, _ in got]
-    assert urls[1] == "plugin://script.doomsday/?list=upnext"
-    assert urls[5] == "plugin://script.doomsday/?list=route&route=release"
-    assert [f for _, _, f in got] == [False, True, True, True, True, True, True, True, False]
+    assert urls[0] == "plugin://script.doomsday/?list=upnext"
+    # A route opens the map on it; it isn't a Kodi list.
+    assert urls[4] == "plugin://script.doomsday/?action=open&route=release"
+    assert [f for _, _, f in got] == [True, True, True, True, False, False, False, False]
+    assert all(li.getProperty("IsPlayable") == "false" for _, li, _ in got[4:])
+    assert not xbmc.builtins
+
+
+def test_opening_the_add_on_opens_the_map(fake_server, profile, monkeypatch):
+    """The bare root listed for the Videos window (Video add-ons, RunAddon):
+    no menu, the map; a widget (Home active) or /widgets/ still get the menu."""
+    write_jf4k(profile, fake_server.url, fake_server.token)
+    xbmc.cond_visibility["Window.IsActive(videos)"] = True
+    xbmc.info_labels["Container.FolderPath"] = "addons://sources/video"  # clicked in Video add-ons
+    try:
+        listed = capture(monkeypatch)
+        w.run(["plugin://script.doomsday/", "2", "", "resume:false"])
+        assert listed == [("end", {"succeeded": False, "updateListing": False, "cacheToDisc": False}, None)]
+        assert xbmc.builtins == ["RunScript(script.doomsday)"]  # the Videos window stays on that list
+        # RunAddon from a shortcut: Kodi opened the Videos window just for us; close it first.
+        del xbmc.builtins[:]
+        xbmc.info_labels["Container.FolderPath"] = "plugin://script.doomsday/"
+        listed = capture(monkeypatch)
+        w.run(["plugin://script.doomsday/", "1", "", "resume:false"])
+        assert xbmc.builtins == ["Action(Back,10025)", "RunScript(script.doomsday)"]
+        assert not [x for x in listed if x[0] != "end"]
+        del xbmc.builtins[:]
+        for path, query in (("plugin://script.doomsday/widgets/", ""), ("plugin://script.doomsday/", "?list=next")):
+            listed = capture(monkeypatch)
+            w.run([path, "3", query, "resume:false"])
+            assert items(listed) and not xbmc.builtins
+    finally:
+        xbmc.info_labels.pop("Container.FolderPath", None)
+    xbmc.cond_visibility.clear()  # a widget on Home
+    listed = capture(monkeypatch)
+    w.run(["plugin://script.doomsday/", "4", "", "resume:false"])
+    assert len(items(listed)) == 8 and not xbmc.builtins
+
+
+def test_open_on_a_route():
+    assert w.open_url(route="essentials") == "plugin://script.doomsday/?action=open&route=essentials"
+    assert w.open_builtin("essentials") == "RunScript(script.doomsday,route=essentials)"
+    assert w.open_builtin("") == w.open_builtin("a,b") == w.open_builtin("x)") == "RunScript(script.doomsday)"
+    w.run(["plugin://script.doomsday/", "-1", "?action=open&route=chronological", ""])
+    assert xbmc.builtins == ["RunScript(script.doomsday,route=chronological)"]
 
 
 def test_title_lists(fake_server, profile, monkeypatch):
@@ -497,7 +547,7 @@ def test_title_lists(fake_server, profile, monkeypatch):
     listed = capture(monkeypatch)
     w.run(["plugin://script.doomsday/", "1", "?list=missing", "resume:false"])
     for url, li, _ in items(listed):
-        assert url.startswith("plugin://script.doomsday/?action=open&key=")
+        assert url.startswith("plugin://script.doomsday/?action=open&key=") and url.endswith("&route=release")
         assert li.getProperty("IsPlayable") == "false" and li.getProperty("Doomsday.Status") == "missing"
 
 
@@ -528,6 +578,7 @@ def test_parse_args():
         (7, {"list": "next", "route": "x", "refresh": "1"})
     assert w.parse_args(["plugin://script.doomsday/widget/upnext", "2", ""]) == (2, {"list": "upnext"})
     assert w.parse_args(["plugin://script.doomsday/"]) == (-1, {})
+    assert w.parse_args(["plugin://script.doomsday/widgets/", "4", ""]) == (4, {"menu": "1"})
 
 
 # -- selecting an item -------------------------------------------------------------------------
@@ -599,10 +650,11 @@ def test_missing_titles_and_info_items_open_doomsday(fake_server, profile, order
     write_jf4k(profile, fake_server.url, fake_server.token)
     st = w.make_source().load(w.Request()).state
     gone = next(n for n in st.nodes if not n.owned)
-    for query in ("?action=open&key=" + gone.key, "?action=play&key={}&route=release".format(gone.key)):
+    for query in ("?action=open&key={}&route=release".format(gone.key),
+                  "?action=play&key={}&route=release".format(gone.key)):
         del xbmc.builtins[:]
         w.run(["plugin://script.doomsday/", "8", query, ""])
-        assert xbmc.builtins == ["RunScript(script.doomsday)"]
+        assert xbmc.builtins == ["RunScript(script.doomsday,route=release)"]  # on the title's route
     del xbmc.builtins[:]
     w.run(["plugin://script.doomsday/", "-1", "?action=open", ""])  # from the Videos window: nothing to release
     assert xbmc.builtins == ["RunScript(script.doomsday)"]
@@ -637,6 +689,13 @@ def test_entries_carry_art_and_info():
     assert not c_.playable and "/Doomsday/api/art/poster/movie/7" in c_.art["poster"]
     assert d.info["mediatype"] == "tvshow" and d.props["WatchedEpisodes"] == "2" and d.props["TotalEpisodes"] == "6"
     cd = w.list_entries(data, w.COUNTDOWN, dt.date(2026, 12, 7), 10)
-    assert [e.label for e in cd] == ["11 days until Avengers: Doomsday"]
+    assert [e.label for e in cd] == ["Avengers: Doomsday in 11 days"] and cd[0].info["title"] == cd[0].label
     assert cd[0].art["fanart"] == "http://srv/Doomsday/api/art/tmdb/f.jpg" and cd[0].plot.startswith("Dec 18, 2026")
     assert cd[0].url == w.open_url() and not cd[0].playable
+
+
+def test_the_map_takes_a_route_argument():
+    from doomsday.ui.main import requested_route
+    assert requested_route(["route=essentials"]) == "essentials"
+    assert requested_route(["foo", " route = chronological "]) == "chronological"
+    assert requested_route([]) == requested_route(["route="]) == requested_route(["router=x"]) == ""
