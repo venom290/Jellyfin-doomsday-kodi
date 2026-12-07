@@ -60,6 +60,90 @@ The first time it runs, Doomsday tries the following in order:
 - the *Jellyfin for Kodi* sign-in;
 - otherwise, its own sign-in, by Quick Connect code or by username and password.
 
+## Doomsday on your home screen
+
+Doomsday appears twice in Kodi:
+
+- *Add-ons → Program add-ons → Doomsday* opens the map.
+- *Add-ons → Video add-ons → Doomsday* opens a menu of lists: *Open Doomsday*, *Up next*, *Continue watching*, *Next on the route*, *Not in your library*, one folder per route, and the countdown. Skins can show these lists as widgets on the home screen.
+
+**What selecting a title does.** It plays the title the same way the map does:
+
+- A title in your Kodi library plays from the library and continues where you stopped, with no resume question.
+- For a series, it plays the next episode.
+- A title that Jellyfin has but your Kodi library doesn't is played through *Jellyfin for Kodi*.
+- A title you don't have opens Doomsday. So do *Open Doomsday* and the countdown.
+- When Doomsday isn't signed in, the lists show a single *Sign in to Doomsday* item, which opens Doomsday.
+
+The lists use the *Jellyfin for Kodi* sign-in or Doomsday's own saved sign-in, and never ask for one.
+
+### Favourites
+
+Favourites work in every skin, including Estuary.
+
+- **The map:** in *Add-ons → Program add-ons*, open the context menu on Doomsday (long-press Select) and choose *Add to favourites*. The favourite runs `RunScript("script.doomsday")`.
+- **One list:** in *Add-ons → Video add-ons → Doomsday*, open the context menu on a list, for example *Up next*, and choose *Add to favourites*. The favourite opens that list.
+
+Estuary shows favourites under *Favourites* on the home menu. Most other skins can add a favourites row or a single favourite to their home menu.
+
+**Home menu shortcuts:** to open the map from a shortcut, give it the action `RunScript(script.doomsday)`. Some shortcut editors store `RunAddon(script.doomsday)` instead. That opens the Doomsday menu in Videos, and its first item, *Open Doomsday*, opens the map. To go straight to the map, change the shortcut to the custom action `RunScript(script.doomsday)`.
+
+### Widgets
+
+**Estuary** has no custom widgets. Its home *Add-ons* section has a *Video add-ons* row and a *Program add-ons* row, and Doomsday is in both: the first opens the list menu, the second opens the map. To get one list on Estuary's home screen, add it to favourites (see above), or use a skin with custom widgets.
+
+**Skins with custom widgets** (Arctic Fuse, Arctic Horizon, Aeon Nox and others):
+
+1. Open the skin's home menu or widget editor. It is usually under *Settings → Skin settings* (*Customise home menu*, *Widgets* or *Manage widgets*). In some skins it is in the context menu of a home menu item.
+2. Add a widget. For its source, browse *Video add-ons → Doomsday*, open the list you want, for example *Up next*, and choose *Use as widget* (some skins say *Use this folder*). If the skin asks for a path instead, paste one from the table below.
+3. Pick a layout. The lists supply posters and fanart, so poster and landscape layouts both work.
+4. Repeat for each list you want. Several Doomsday widgets share one request to Jellyfin.
+
+Menu names differ between skins and versions. These are the usual routes:
+
+- **Arctic Fuse style:** on the home menu item, open the context menu, choose *Edit widgets* (or *Customise → Widgets*), then *Add widget*, and browse *Video add-ons → Doomsday*.
+- **Aeon Nox style:** *Settings → Skin settings → Main menu*. Choose a menu item, then *Widget*, then *Video add-ons → Doomsday*.
+
+### Plugin paths
+
+| Path | Shows |
+|---|---|
+| `plugin://script.doomsday/` | The Doomsday menu |
+| `plugin://script.doomsday/?list=upnext` | Up next: the next title on your route |
+| `plugin://script.doomsday/?list=continue` | Continue watching: titles you have started |
+| `plugin://script.doomsday/?list=next` | Next on the route: the titles you own that come after Up next and that you haven't finished |
+| `plugin://script.doomsday/?list=missing` | Not in your library: titles on the route that Jellyfin doesn't have |
+| `plugin://script.doomsday/?list=countdown` | The countdown, for example "11 days until Avengers: Doomsday" |
+| `plugin://script.doomsday/?list=route&route=release` | A whole route, in order. The route ids are `release`, `chronological` and `essentials` (*Road to Doomsday*) |
+
+- The lists follow the route set under *Settings → Home screen → Route for widgets*. By default that is the route you last opened in Doomsday.
+- To give one widget its own route, add `&route=<id>`, for example `plugin://script.doomsday/?list=upnext&route=chronological`.
+- If a skin won't take `?` in a widget path, use `plugin://script.doomsday/widget/upnext` (and so on) instead.
+
+### Keeping widgets up to date
+
+- Kodi reloads add-on widgets by itself when playback starts or stops, and after a library update. The playback reload only happens for widgets the skin doesn't sort, or sorts by last played. Kodi also reloads a widget when its path changes.
+- Doomsday keeps a list for up to a minute, so that several widgets can share one request. It clears that copy when playback stops.
+- Doomsday's background service sets the home window property `Doomsday.Updated`:
+  - after playback stops;
+  - after a library change;
+  - shortly after midnight, when the countdown moves on.
+- If your skin keeps widgets longer than you'd like, add the property to the widget path. Use the skin's custom path option, or its XML:
+
+  ```
+  plugin://script.doomsday/?list=upnext&refresh=$INFO[Window(Home).Property(Doomsday.Updated)]
+  ```
+
+### Settings
+
+Under *Add-ons → Program add-ons → Doomsday → Settings → Home screen*:
+
+- **Show the countdown when Kodi starts** (on by default). Shortly after Kodi starts, a notification shows something like "11 days until Avengers: Doomsday · Up next: Guardians of the Galaxy". On release day it says "Avengers: Doomsday is out now".
+  - It appears at most once a day, and not while a video is playing.
+  - When it is off, the background service makes no network requests at all.
+- **Route for widgets:** *Last used* (the default) or a fixed route.
+- **Titles in Next on the route:** 1 to 25. The default is 10.
+
 ## Getting new builds
 
 You don't need to reinstall anything when there is a new build.

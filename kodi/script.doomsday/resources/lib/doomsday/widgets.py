@@ -54,10 +54,12 @@ PACKS_PATH = "/Doomsday/api/packs"
 
 CACHE_TTL_S = 60.0       # widgets on one screen share one fetch
 TIMEOUT_S = 8.0          # per request; and how long a widget waits for another one's fetch
+FAIL_TTL_S = 30.0        # after a failed fetch, widgets don't retry for this long (unless invalidated)
 LOCK_STALE_S = 25.0      # a fetch lock older than this was left behind
 DEFAULT_PACK = "mcu"
 DEFAULT_NEXT_COUNT = 10
 MAX_NEXT_COUNT = 25
+RELEASE_PAUSE_MS = 150
 POSTER_W = 400
 FANART_W = 1280
 TICKS_PER_S = 10_000_000
@@ -182,10 +184,12 @@ def route_key(pack: str, route: str) -> str:
 class Cache:
     """JSON files in a profile folder. An entry is fresh for `ttl` seconds after
     its fetch started, unless invalidate() was called later. invalidate(hold)
-    also keeps entries saved in the next `hold` seconds stale (the server may
-    not have caught up yet)."""
+    also keeps entries fetched in the next `hold` seconds stale (the server may
+    not have caught up yet). read(since=t) also accepts an entry written at or
+    after t: a fetch that finished after a widget asked is as new as its own."""
 
     MARK = "invalidated"
+    FAILURE = "failure"
 
     def __init__(self, folder: str, ttl: float = CACHE_TTL_S, clock: Callable[[], float] = time.time):
         self.folder = folder
@@ -209,7 +213,8 @@ class Cache:
         age = self.clock() - saved
         return 0 <= age < self.ttl and saved >= self.invalidated_at()
 
-    def read(self, key: str, scope: str, fresh_only: bool = True) -> Optional[Any]:
+    def _raw(self, key: str, scope: str) -> Optional[Tuple[float, float, Any]]:
+        """(saved, written, data), or None."""
         try:
             with open(self._path(key), "r", encoding="utf-8") as f:
                 d = json.load(f)
@@ -219,15 +224,40 @@ class Cache:
             return None
         try:
             saved = float(d.get("saved", 0))
+            return saved, float(d.get("written", saved)), d["data"]
         except (TypeError, ValueError):
             return None
-        if fresh_only and not self.fresh(saved):
+
+    def read(self, key: str, scope: str, fresh_only: bool = True, since: Optional[float] = None) -> Optional[Any]:
+        raw = self._raw(key, scope)
+        if raw is None:
             return None
-        return d["data"]
+        saved, written, data = raw
+        if fresh_only and not self.fresh(saved) and not (since is not None and written >= since):
+            return None
+        return data
+
+    def note_failure(self, kind: str) -> None:
+        """The server could not be reached (or failed): widgets loading in the
+        next FAIL_TTL_S use what they have instead of each waiting on it."""
+        self.write(self.FAILURE, "", kind)
+
+    def failure(self, since: Optional[float] = None) -> str:
+        """The kind of a recent failed fetch (not older than FAIL_TTL_S nor
+        than the last invalidate()), or of one after `since`; else ''."""
+        raw = self._raw(self.FAILURE, "")
+        if raw is None or not isinstance(raw[2], str):
+            return ""
+        at = raw[1]
+        if since is not None:
+            return raw[2] if at >= since else ""
+        age = self.clock() - at
+        return raw[2] if 0 <= age < FAIL_TTL_S and at >= self.invalidated_at() else ""
 
     def write(self, key: str, scope: str, data: Any, saved: Optional[float] = None) -> None:
         """saved: when the fetch started (default now)."""
-        body = json.dumps({"saved": self.clock() if saved is None else saved, "scope": scope, "data": data})
+        now = self.clock()
+        body = json.dumps({"saved": now if saved is None else saved, "written": now, "scope": scope, "data": data})
         self._write_text(self._path(key), body)
 
     def _write_text(self, path: str, text: str) -> None:
@@ -242,42 +272,51 @@ class Cache:
 
 
 class FetchLock:
-    """One widget fetches while the others wait for its result (a lock file)."""
+    """One widget fetches while the others wait for its result (a lock file
+    holding when it was taken and by whom)."""
 
     def __init__(self, path: str, stale_after: float = LOCK_STALE_S, clock: Callable[[], float] = time.time):
         self.path = path
         self.stale_after = stale_after
         self.clock = clock
-        self.held = False
+        self.token = ""
+
+    def _read(self) -> Tuple[float, str]:
+        try:
+            with open(self.path, "r") as f:
+                text = f.read().strip()
+            return float(text.split(" ", 1)[0] or 0), text
+        except (OSError, ValueError):
+            return 0.0, ""
 
     def acquire(self) -> bool:
         for _ in range(2):
             try:
                 os.makedirs(os.path.dirname(self.path), exist_ok=True)
                 fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(fd, repr(self.clock()).encode())
-                os.close(fd)
-                self.held = True
-                return True
             except FileExistsError:
-                try:
-                    with open(self.path, "r") as f:
-                        since = float(f.read().strip() or 0)
-                except (OSError, ValueError):
-                    since = 0.0
+                since, _ = self._read()
                 if self.clock() - since < self.stale_after:
                     return False
                 try:
                     os.remove(self.path)  # left behind by a fetch that died
                 except OSError:
                     return False
+                continue
             except OSError:
                 return False
+            token = "{!r} {} {}".format(self.clock(), os.getpid(), id(self))
+            try:
+                os.write(fd, token.encode())
+            finally:
+                os.close(fd)
+            self.token = token
+            return True
         return False
 
     def release(self) -> None:
-        if self.held:
-            self.held = False
+        token, self.token = self.token, ""
+        if token and self._read()[1] == token:  # not if another widget took over a stale lock
             try:
                 os.remove(self.path)
             except OSError:
@@ -348,28 +387,42 @@ class Source:
         self.clock = clock
 
     def load(self, req: Request) -> Data:
+        asked = self.clock()
         cands = self.candidates()
         if not cands:
             raise Problem(SIGN_IN)
         hit = self._cached(cands, req, fresh_only=True)
         if hit:
             return hit
-        with self._turn(lambda: self._cached(cands, req, fresh_only=True)) as hit:
+        kind = self.cache.failure()
+        if kind:
+            return self._fallback(cands, req, Problem(kind, "the last fetch failed moments ago"))
+        with self._turn(lambda: self._cached(cands, req, fresh_only=True, since=asked),
+                        lambda: bool(self.cache.failure(since=asked))) as hit:
             if hit:
                 return hit
+            kind = self.cache.failure(since=asked)
+            if kind:  # the widget we waited for found the server down
+                return self._fallback(cands, req, Problem(kind, "the fetch we waited for failed"))
             try:
                 return self._fetch(req)
             except Problem as p:
                 if p.kind in (OFFLINE, FAILED):
-                    old = self._cached(cands, req, fresh_only=False)
-                    if old:
-                        return old._replace(stale=True)
-                raise
+                    self.cache.note_failure(p.kind)
+                return self._fallback(cands, req, p)
+
+    def _fallback(self, cands: List[sess.Session], req: Request, p: Problem) -> Data:
+        """Server down: the last data we had, marked stale; else the problem."""
+        if p.kind in (OFFLINE, FAILED):
+            old = self._cached(cands, req, fresh_only=False)
+            if old:
+                return old._replace(stale=True)
+        raise p
 
     @contextmanager
-    def _turn(self, check: Callable[[], Optional[Data]]) -> Iterator[Optional[Data]]:
+    def _turn(self, check: Callable[[], Optional[Data]], failed: Callable[[], bool]) -> Iterator[Optional[Data]]:
         """Take the fetch lock; while another widget holds it, wait (up to the
-        timeout) for its result to land in the cache."""
+        timeout) for its result, or its failure, to land in the cache."""
         got = self.lock.acquire()
         hit = None
         if not got:
@@ -377,7 +430,7 @@ class Source:
             while self.clock() < deadline:
                 self.sleep(0.2)
                 hit = check()
-                if hit:
+                if hit or failed():
                     break
                 got = self.lock.acquire()
                 if got:
@@ -389,10 +442,11 @@ class Source:
             if got:
                 self.lock.release()
 
-    def _cached(self, cands: List[sess.Session], req: Request, fresh_only: bool) -> Optional[Data]:
+    def _cached(self, cands: List[sess.Session], req: Request, fresh_only: bool,
+                since: Optional[float] = None) -> Optional[Data]:
         for s in cands:
             scope = scope_of(s)
-            packs_json = self.cache.read("packs", scope, fresh_only)
+            packs_json = self.cache.read("packs", scope, fresh_only, since)
             if not isinstance(packs_json, list):
                 continue
             packs = [PackSummary.from_json(p) for p in packs_json if isinstance(p, dict)]
@@ -402,7 +456,7 @@ class Source:
             route = pick_route([r.id for r in pack.routes], req.route, req.pinned, req.last)
             state = None
             if req.want_state and route:
-                sj = self.cache.read(route_key(pack.id, route), scope, fresh_only)
+                sj = self.cache.read(route_key(pack.id, route), scope, fresh_only, since)
                 if not isinstance(sj, dict):
                     continue
                 state = PathState.from_json(sj)
@@ -716,6 +770,9 @@ def _render(handle: int, entries: List[Entry], category: str, content: str) -> N
     xbmcplugin.setPluginCategory(handle, category)
     if content:
         xbmcplugin.setContent(handle, content)
+    # Route order first; the others only for browsing under Video add-ons.
+    for m in ("SORT_METHOD_UNSORTED", "SORT_METHOD_LABEL", "SORT_METHOD_VIDEO_YEAR"):
+        xbmcplugin.addSortMethod(handle, getattr(xbmcplugin, m))
     xbmcplugin.addDirectoryItems(handle, [(e.url, _list_item(xbmcgui, e), e.folder) for e in entries], len(entries))
     xbmcplugin.endOfDirectory(handle, succeeded=True, updateListing=False, cacheToDisc=False)
 
@@ -742,7 +799,7 @@ def _list(handle: int, params: Dict[str, str]) -> None:
         label = dict(TITLE_LISTS).get(which) or ("Countdown" if which == COUNTDOWN else "")
         if which == ROUTE and data.state:
             label = data.state.route.name
-        category, content = "Doomsday · " + label, "movies" if which != COUNTDOWN else ""
+        category, content = label, "movies" if which != COUNTDOWN else ""
     util.debug("widget {} ({}): {} items in {:.0f} ms{}".format(
         which or "root", data.route, len(entries), (time.time() - t0) * 1000, " (stale)" if data.stale else ""))
     _render(handle, entries, category, content)
@@ -750,10 +807,13 @@ def _list(handle: int, params: Dict[str, str]) -> None:
 
 def _release(handle: int) -> None:
     """When Kodi is waiting for us to resolve a path, end its wait: we start
-    playback (or Doomsday) ourselves."""
+    playback (or Doomsday) ourselves. Kodi logs the path as unplayable (an
+    error line in kodi.log, nothing on screen); the short pause lets it finish
+    that before our own request reaches it."""
     if handle >= 0:
-        _, xbmcgui, xbmcplugin, _u = _kodi()
+        xbmc, xbmcgui, xbmcplugin, _u = _kodi()
         xbmcplugin.setResolvedUrl(handle, False, xbmcgui.ListItem(offscreen=True))
+        xbmc.sleep(RELEASE_PAUSE_MS)
 
 
 def _open(handle: int) -> None:

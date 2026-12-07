@@ -20,7 +20,7 @@ import json
 import os
 import threading
 import time
-from typing import Callable, List, Optional, Sequence
+from typing import Callable, List, Sequence
 
 import xbmc
 import xbmcaddon
@@ -29,7 +29,7 @@ import xbmcgui
 STARTUP_DELAY_S = 12.0
 TICK_S = 900.0                        # 15 minutes
 REFRESH_AFTER_STOP_S = (3.0, 10.0)    # Jellyfin for Kodi reports the stop; the server catches up
-HOLD_AFTER_STOP_S = 15.0              # widget data fetched this soon after a stop is not cached
+HOLD_AFTER_STOP_S = 3.0               # widget data fetched before the first refresh is not cached
 LIBRARY_SETTLE_S = 10.0               # after the last video-library update of a burst
 PROPERTY = "Doomsday.Updated"
 HOME = 10000
