@@ -612,7 +612,14 @@ def countdown_entry(data: Data, today: _dt.date) -> Optional[Entry]:
     plot = " · ".join(b for b in (when, "Up next: " + nu.title if nu else "") if b)
     return Entry(label=text, url=open_url(), plot=plot, art=finale_art(data),
                  info={"title": text, "mediatype": "video"},
-                 props={"Doomsday.Countdown": str(max(0, days_left(fin.release_date, today)))})
+                 props=countdown_props(fin.release_date, today))
+
+
+def countdown_props(release_date: str, today: _dt.date) -> Dict[str, str]:
+    """For skins: Doomsday.Countdown is the whole days left, as the map counts them
+    (0 on the last day before release); Doomsday.Released is "true" from release day."""
+    n = days_left(release_date, today)
+    return {"Doomsday.Countdown": str(max(0, n)), "Doomsday.Released": "true" if n < 0 else "false"}
 
 
 def list_plot(state: Optional[PathState], which: str, count: int) -> str:

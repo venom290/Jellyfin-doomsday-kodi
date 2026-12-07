@@ -112,7 +112,9 @@ def version_key(version: str) -> Tuple[int, ...]:
 
 
 def newer(version: str, than: str) -> bool:
-    return version_key(version) > version_key(than)
+    a, b = version_key(version), version_key(than)
+    width = max(len(a), len(b))   # 0.2 and 0.2.0 are the same build
+    return a + (0,) * (width - len(a)) > b + (0,) * (width - len(b))
 
 
 def repo_index(addon_xml: str) -> Tuple[str, bool]:

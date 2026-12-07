@@ -110,9 +110,13 @@ class DetailDialog(xbmcgui.WindowXMLDialog):
         except Exception as e:  # the sheet works without it
             util.log("detail: {!r}".format(e), xbmc.LOGWARNING)
             return
-        if not self.closed.is_set():
+        try:
             for k, v in props.items():
+                if self.closed.is_set():
+                    return
                 self.setProperty(k, v)
+        except RuntimeError as e:  # the sheet closed while we were filling it in
+            util.debug("detail: closed before the fill: {!r}".format(e))
 
     def onClick(self, control_id: int) -> None:
         if control_id in BUTTONS:

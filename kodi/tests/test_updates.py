@@ -33,6 +33,8 @@ INDEX = """<?xml version="1.0" encoding="UTF-8"?>
 def test_versions_compare_as_numbers():
     assert updates.newer("0.1.10000", "0.1.9999")
     assert not updates.newer("0.1.9124", "0.1.9124") and not updates.newer("0.1.9", "0.1.10")
+    assert not updates.newer("0.2.0", "0.2") and not updates.newer("0.2", "0.2.0")
+    assert updates.newer("0.2.1", "0.2")
     assert updates.version_key("0.1.9124~beta1") == (0, 1, 9124)
 
 

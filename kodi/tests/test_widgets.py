@@ -116,6 +116,16 @@ def test_countdown_counts_whole_days_as_the_map_does():
     assert w.countdown_text(title, "soon", at) == ""
 
 
+def test_countdown_props_keep_the_last_day_apart_from_release_day():
+    rel = "2026-12-18"
+    assert w.countdown_props(rel, dt.datetime(2026, 12, 7, 20, 50)) == {
+        "Doomsday.Countdown": "10", "Doomsday.Released": "false"}
+    assert w.countdown_props(rel, dt.datetime(2026, 12, 17, 9)) == {
+        "Doomsday.Countdown": "0", "Doomsday.Released": "false"}
+    assert w.countdown_props(rel, dt.datetime(2026, 12, 18, 0, 0)) == {
+        "Doomsday.Countdown": "0", "Doomsday.Released": "true"}
+
+
 def test_a_date_counts_as_that_day():
     rel = "2026-12-18"
     assert w.days_left(rel, dt.date(2026, 12, 6)) == 11

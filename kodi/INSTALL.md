@@ -137,11 +137,12 @@ Menu names differ between skins and versions. These are the usual routes:
 | `plugin://plugin.video.doomsday/?list=continue` | Continue watching: titles you have started |
 | `plugin://plugin.video.doomsday/?list=next` | Next on the route: the titles you own that come after Up next and that you haven't finished |
 | `plugin://plugin.video.doomsday/?list=missing` | Not in your library: titles on the route that Jellyfin doesn't have |
-| `plugin://plugin.video.doomsday/?list=countdown` | The countdown, for example "Avengers: Doomsday in 11 days" |
+| `plugin://plugin.video.doomsday/?list=countdown` | The countdown, for example "Avengers: Doomsday in 10 days" |
 | `plugin://plugin.video.doomsday/?list=route&route=release` | A whole route, in order. The route ids are `release`, `chronological` and `essentials` (*Road to Doomsday*) |
 
 - The lists follow the route set under *Settings → Home screen → Route for widgets*. By default that is the route you last opened in Doomsday.
 - To give one widget its own route, add `&route=<id>`, for example `plugin://plugin.video.doomsday/?list=upnext&route=chronological`.
+- For skin makers, the countdown item has two properties. `ListItem.Property(Doomsday.Countdown)` is the number of whole days left, counted the same way as the map, and is 0 on the last day. `ListItem.Property(Doomsday.Released)` is `true` from release day.
 - If a skin won't take `?` in a widget path, use `plugin://plugin.video.doomsday/widget/upnext` (and so on) instead.
 - Widgets set up before Doomsday Lists existed use `plugin://script.doomsday/...` paths, which no longer work. Change `script.doomsday` to `plugin.video.doomsday` in them, or add them again from *Video add-ons → Doomsday Lists*.
 
