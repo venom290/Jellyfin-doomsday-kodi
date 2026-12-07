@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addons>
+<addon id="script.doomsday" name="Doomsday" version="0.1.8985" provider-name="Doomsday for Kodi">
+  <requires>
+    <import addon="xbmc.python" version="3.0.0"/>
+  </requires>
+  <extension point="xbmc.python.script" library="default.py">
+    <provides>video executable</provides>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Your road to Avengers: Doomsday, from your own Jellyfin library</summary>
+    <description lang="en_GB">A Kodi port of the Doomsday plugin for Jellyfin. It lays out every movie and series on the road to the finale, in release order, chronological order or a short essentials route; lights up what you have watched; greys out what you don't own; and counts down to release day. Needs the Doomsday plugin on your Jellyfin server and works best with Jellyfin for Kodi.</description>
+    <disclaimer lang="en_GB">Not affiliated with Marvel, Disney or Jellyfin. No studio artwork ships with this add-on: posters and photos come from your own server.</disclaimer>
+    <platform>all</platform>
+    <license>GPL-3.0-only</license>
+    <source>https://github.com/tjklint/jellyfin-doomsday</source>
+    <assets>
+      <icon>icon.png</icon>
+      <fanart>fanart.jpg</fanart>
+    </assets>
+    <news>Development build.</news>
+  </extension>
+</addon>
+<addon id="repository.doomsday" name="Doomsday repository" version="1.0.0" provider-name="Doomsday for Kodi">
+  <extension point="xbmc.addon.repository" name="Doomsday repository">
+    <dir>
+      <info compressed="false">https://venom290.github.io/Jellyfin-doomsday-kodi/addons.xml</info>
+      <checksum>https://venom290.github.io/Jellyfin-doomsday-kodi/addons.xml.md5</checksum>
+      <datadir zip="true">https://venom290.github.io/Jellyfin-doomsday-kodi/</datadir>
+      <hashes>false</hashes>
+    </dir>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="en_GB">Installs and updates Doomsday for Kodi</summary>
+    <description lang="en_GB">Development builds of Doomsday for Kodi, served from https://venom290.github.io/Jellyfin-doomsday-kodi/</description>
+    <platform>all</platform>
+    <license>GPL-3.0-only</license>
+    <assets>
+      <icon>icon.png</icon>
+    </assets>
+  </extension>
+</addon>
+</addons>
