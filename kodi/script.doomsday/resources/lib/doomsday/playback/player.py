@@ -231,7 +231,7 @@ class Playback:
             items.append(li)
         pre = eps.index(nxt) if nxt in eps else 0
         heading = node.title
-        if node.seasons:
+        if node.seasons and "season" not in heading.lower():  # pack titles often say "(Season 1)"
             heading += " · Season " + ", ".join(str(s) for s in node.seasons)
         i = xbmcgui.Dialog().select(heading, items, preselect=pre, useDetails=True)
         if i < 0:

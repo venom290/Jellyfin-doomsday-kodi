@@ -264,7 +264,8 @@ def test_choose_episode(app, route, jdb, monkeypatch):
     assert Playback(app, lambda: None).choose_episode(show)
     script.done()
     season = (show.seasons or [1])[0]
-    assert picked["heading"] == "{} · Season {}".format(show.title, season) and picked["details"]
+    assert picked["details"] and picked["heading"].startswith(show.title)
+    assert picked["heading"].lower().count("season") == 1
     assert picked["labels"][:2] == ["S{}E1 · Episode 1".format(season), "S{}E2 · Episode 2".format(season)]
     assert picked["preselect"] == 0 and set(picked["label2"]) == {""}
     eps = player.episode_list(app.api.episodes(show.item_id, USER), show.seasons)
