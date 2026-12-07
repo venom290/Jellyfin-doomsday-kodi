@@ -62,9 +62,13 @@ def seed_old_builds(work: str) -> None:
     """Put the published add-on zips back in dist so build_repo.py keeps them."""
     src = os.path.join(work, ADDON_ID)
     if not os.path.isdir(src):
-        return
+        os.makedirs(src)
     dst = os.path.join(DIST, ADDON_ID)
     os.makedirs(dst, exist_ok=True)
+    # Only what is published counts as an old build, not local test builds.
+    for f in os.listdir(dst):
+        if f.endswith(".zip"):
+            os.remove(os.path.join(dst, f))
     for f in os.listdir(src):
         if f.endswith(".zip") and not os.path.exists(os.path.join(dst, f)):
             shutil.copy2(os.path.join(src, f), os.path.join(dst, f))
