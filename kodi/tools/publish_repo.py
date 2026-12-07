@@ -10,12 +10,14 @@
     python3 kodi/tools/publish_repo.py --branch kodi-dist --with-server \\
         --base-url http://192.168.1.20:8090/
 
-The branch only ever holds the built repository: each publish replaces its
-files with a fresh build and keeps the previous add-on zips there (the last
-three builds stay installable, for rollback). Creates the branch if needed.
+Each publish replaces the Kodi repository files on the branch with a fresh
+build and keeps the previous add-on zips there (the last three builds stay
+installable, for rollback). The jellyfin/ folder (the server plugin's
+repository, see publish_plugin.py) is left as it is. Creates the branch if needed.
 """
 
 import argparse
+import html
 import os
 import re
 import shutil
@@ -62,17 +64,26 @@ def seed_old_builds(work: str) -> None:
     """Put the published add-on zips back in dist so build_repo.py keeps them."""
     src = os.path.join(work, ADDON_ID)
     if not os.path.isdir(src):
-        return
+        os.makedirs(src)
     dst = os.path.join(DIST, ADDON_ID)
     os.makedirs(dst, exist_ok=True)
+    # Only what is published counts as an old build, not local test builds.
+    for f in os.listdir(dst):
+        if f.endswith(".zip"):
+            os.remove(os.path.join(dst, f))
     for f in os.listdir(src):
         if f.endswith(".zip") and not os.path.exists(os.path.join(dst, f)):
             shutil.copy2(os.path.join(src, f), os.path.join(dst, f))
 
 
+# Other things published on the same branch, left alone (the Jellyfin plugin
+# repository written by publish_plugin.py).
+KEEP_DIRS = {".git", "jellyfin"}
+
+
 def replace_contents(work: str, with_server: bool) -> None:
     for name in os.listdir(work):
-        if name == ".git":
+        if name in KEEP_DIRS:
             continue
         path = os.path.join(work, name)
         shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
@@ -85,6 +96,53 @@ def replace_contents(work: str, with_server: bool) -> None:
         shutil.copy2(os.path.join(HERE, "serve_repo.py"), os.path.join(work, "serve_repo.py"))
 
 
+PLUGIN_START = "<!-- jellyfin-plugin -->"
+PLUGIN_END = "<!-- /jellyfin-plugin -->"
+
+
+def link_plugin(work: str, base_url: str) -> None:
+    """Mention the Jellyfin plugin repository (jellyfin/) on the front page.
+
+    The front page is also Kodi's folder listing. Kodi only lists links whose
+    text is the link itself, so these descriptive links stay out of Kodi."""
+    index = os.path.join(work, "index.html")
+    if not os.path.exists(index):
+        return
+    with open(index, encoding="utf-8") as f:
+        page = f.read()
+    page = re.sub(re.escape(PLUGIN_START) + ".*?" + re.escape(PLUGIN_END) + "\n?", "", page, flags=re.S)
+    if os.path.exists(os.path.join(work, "jellyfin", "manifest.json")):
+        url = html.escape(base_url + "jellyfin/manifest.json")
+        section = (PLUGIN_START + "\n<h2>Jellyfin server plugin</h2>\n"
+                   "<p>In Jellyfin, add this under Dashboard &rarr; Plugins &rarr; Repositories, "
+                   "then install Doomsday from the catalog:</p>\n"
+                   "<p><code>" + url + "</code></p>\n"
+                   '<p><a href="jellyfin/">Plugin builds and manifest</a></p>\n' + PLUGIN_END + "\n")
+        page = page.replace("</body>", section + "</body>")
+    with open(index, "w", encoding="utf-8") as f:
+        f.write(page)
+
+
+def commit_and_push(work: str, branch: str, message: str, trailers, no_push: bool, done: str) -> None:
+    git("add", "-A", cwd=work)
+    if git("diff", "--cached", "--quiet", cwd=work, check=False).returncode == 0:
+        print("nothing changed")
+        return
+    if trailers:
+        message += "\n\n" + "\n".join(trailers)
+    git("commit", "-q", "-m", message, cwd=work)
+    if no_push:
+        print("committed in {} (not pushed)".format(work))
+        return
+    for attempt in range(4):
+        if git("push", "-q", "origin", "HEAD:refs/heads/" + branch, cwd=work, check=False).returncode == 0:
+            print(done)
+            return
+        print("push failed, retrying", file=sys.stderr)
+        time.sleep(2 ** (attempt + 1))
+    sys.exit("push failed")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--remote", default="", help="git URL to push to (default: this repository's origin)")
@@ -93,6 +151,7 @@ def main() -> None:
     ap.add_argument("--with-server", action="store_true", help="include serve_repo.py (for a LAN computer)")
     ap.add_argument("--skip-assets", action="store_true", help="reuse the media and skin already generated")
     ap.add_argument("--no-push", action="store_true", help="commit but don't push")
+    ap.add_argument("--trailer", action="append", default=[], help="line added to the end of the commit message")
     args = ap.parse_args()
 
     remote = args.remote or git("remote", "get-url", "origin", cwd=KODI, capture=True).stdout.strip()
@@ -105,27 +164,13 @@ def main() -> None:
         cmd.append("--skip-assets")
     subprocess.check_call(cmd)
     replace_contents(work, args.with_server)
+    link_plugin(work, args.base_url if args.base_url.endswith("/") else args.base_url + "/")
 
     with open(os.path.join(DIST, "addons.xml"), encoding="utf-8") as f:
         m = re.search(r'<addon id="{}"[^>]*\bversion="([^"]+)"'.format(ADDON_ID), f.read())
     version = m.group(1) if m else "?"
-    git("add", "-A", cwd=work)
-    if git("diff", "--cached", "--quiet", cwd=work, check=False).returncode == 0:
-        print("nothing changed")
-        return
-    git("-c", "user.name=Doomsday build", "-c", "user.email=noreply@users.noreply.github.com",
-        "commit", "-q", "-m", "Build {}".format(version), cwd=work)
-    if args.no_push:
-        print("committed {} in {} (not pushed)".format(version, work))
-        return
-    for attempt in range(4):
-        if git("push", "-q", "origin", "HEAD:refs/heads/" + args.branch, cwd=work, check=False).returncode == 0:
-            print("published {} to {} ({})".format(version, args.branch, args.base_url))
-            return
-        print("push failed, retrying", file=sys.stderr)
-        time.sleep(2 ** (attempt + 1))
-    sys.exit("push failed")
-
+    commit_and_push(work, args.branch, "Build {}".format(version), args.trailer, args.no_push,
+                    "published {} to {} ({})".format(version, args.branch, args.base_url))
 
 if __name__ == "__main__":
     main()

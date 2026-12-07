@@ -22,3 +22,32 @@ Notes learned the hard way:
 - Audio is forced to ALSA (no device): the PipeWire sink can crash Kodi under Xvfb.
 - Python changes need the add-on re-run, not a Kodi restart. Skin XML is re-read
   each time a window opens.
+
+## Skin preview
+
+`kodi/tools/gen_skin.py` writes the home windows (one per route) and the detail
+dialog from `media/manifest.json` and `resources/layout/*.json`; run
+`build_assets.py` first. `script.ddpreview` opens those windows filled with
+sample properties, with no runtime, sign-in or playback involved, so you can
+check the skin on its own:
+
+```bash
+python3 kodi/tools/build_assets.py && python3 kodi/tools/gen_skin.py   # prints control counts
+python3 kodi/tools/fake_server.py --port 8102 &                        # images for the samples
+python3 kodi/dev/script.ddpreview/make_sample.py                       # samples/<route>.json (--watched N, --route R)
+KODI_INST=2 kodi/dev/start.sh
+KODI_INST=2 kodi/dev/preview.sh home release                           # or chronological / essentials
+KODI_INST=2 kodi/dev/preview.sh detail release 9                       # detail dialog for stop 9
+KODI_INST=2 kodi/dev/preview.sh xml script-doomsday-home-release.xml /path/to/sample.json
+KODI_INST=2 python3 kodi/dev/script.ddpreview/navtest.py release       # hero -> finale -> hero, checks every row
+```
+
+- `preview.sh` links the add-on into the instance's profile the first time.
+- While a home window is open, the preview re-reads its sample file whenever it
+  changes and applies only the properties that differ. Edit the JSON (for
+  example `hero.tag` or `s12.status`) to try states live.
+- Selecting a stop opens its detail dialog. `kodi.log` records the open time.
+- `navtest.py` presses Down through every row and back Up, comparing the focused
+  control with the row plan in `gen_skin.Home.plan_rows`.
+- Kodi caches textures between window opens. After rebuilding `media/`, restart
+  Kodi (`start.sh`). XML changes only need the window to be reopened.

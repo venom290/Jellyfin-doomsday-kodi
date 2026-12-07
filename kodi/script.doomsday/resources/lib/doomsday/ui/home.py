@@ -1,0 +1,575 @@
+"""The home screen: one generated WindowXML per route (kodi/CONTRACT.md).
+
+bind.py computes every property; this window applies them (only what changed),
+keeps posters and road strips near the focus, runs the countdown, and answers
+the remote. Construct with
+    HomeWindow("script-doomsday-home-<route>.xml", util.ADDON_PATH, "Default", "1080i")
+then call setup(HomeContext(...)) before doModal(). After doModal returns,
+`result` says why it closed and shutdown() stops its threads.
+"""
+
+import threading
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional
+
+import xbmc
+import xbmcgui
+
+from ..api.http import HttpError
+from ..core import countdown as cdown
+from ..core import logic
+from ..core.models import NodeState, PackSummary, PathState
+from ..kodi import util
+from . import bind, detail, ids
+
+BACK_ACTIONS = (xbmcgui.ACTION_PREVIOUS_MENU, xbmcgui.ACTION_NAV_BACK)
+MOVE_ACTIONS = tuple(getattr(xbmcgui, a, -1) for a in (
+    "ACTION_MOVE_LEFT", "ACTION_MOVE_RIGHT", "ACTION_MOVE_UP", "ACTION_MOVE_DOWN", "ACTION_PAGE_UP",
+    "ACTION_PAGE_DOWN", "ACTION_MOUSE_WHEEL_UP", "ACTION_MOUSE_WHEEL_DOWN", "ACTION_MOUSE_MOVE"))
+MAX_TABS = 8
+REFRESH_AFTER_PLAYBACK = (3, 10)   # seconds after playback stops
+
+# Results (HomeWindow.result)
+CLOSED = "closed"
+ROUTE = "route"          # (ROUTE, route id, PathState, pre-built HomeWindow or None)
+SIGN_OUT = "signout"
+
+
+def home_xml(route: str) -> str:
+    return "script-doomsday-home-{}.xml".format(route)
+
+
+def new_window(route: str) -> "HomeWindow":
+    """Load a route's window (parses its XML; raises RuntimeError if it is missing)."""
+    return HomeWindow(home_xml(route), util.ADDON_PATH, "Default", "1080i")
+
+
+@contextmanager
+def busy():
+    """Kodi's busy spinner around a blocking call (the GUI keeps rendering)."""
+    xbmc.executebuiltin("ActivateWindow(busydialognocancel)")
+    try:
+        yield
+    finally:
+        xbmc.executebuiltin("Dialog.Close(busydialognocancel)")
+
+
+def describe_error(e: Exception, borrowed: bool = False, server: str = "") -> str:
+    """A sentence for the user. Never contains a token (HttpError carries paths only)."""
+    if isinstance(e, HttpError):
+        if e.status == 0:
+            return "Can’t reach your Jellyfin server{}.".format(" at " + server if server else "")
+        if e.unauthorized:
+            if borrowed:
+                return "The server refused Jellyfin for Kodi’s sign-in. Sign in again there, then try again."
+            return "The server refused the sign-in."
+        if e.not_found:
+            return "The Doomsday plugin didn’t answer. Is it installed on your Jellyfin server?"
+        return "The server answered with an error ({}).".format(e.status)
+    return str(e) or e.__class__.__name__
+
+
+@dataclass
+class HomeContext:
+    app: Any                      # ui.app.App (session, client, api, sign_out)
+    playback: Any                 # playback.player.Playback, or None
+    pack: PackSummary
+    route: str
+    state: PathState
+    layout: Dict[str, Any]
+    manifest: Dict[str, Any]
+    user: str = ""
+    tabs: List[str] = field(default_factory=list)   # route id of tab TAB_BASE + i
+    focus_tab: bool = False       # opened from a route tab: focus that tab, not the hero
+
+
+class HomeWindow(xbmcgui.WindowXML):
+
+    def setup(self, ctx: HomeContext) -> None:
+        self.ctx = ctx
+        self.state = ctx.state
+        self.result = (CLOSED,)
+        self._lock = threading.RLock()          # guards _full/_applied/_progress/_faces
+        self._fetch_lock = threading.Lock()     # one route fetch at a time
+        self._stop = threading.Event()
+        self._monitor = xbmc.Monitor()
+        self._threads = []                      # type: List[threading.Thread]
+        self._full = {}                         # type: Dict[str, str]
+        self._applied = {}                      # type: Dict[str, str]
+        self._progress = {}                     # type: Dict[int, int]
+        self._faces = {}                        # type: Dict[int, List[bind.Face]]
+        self._focus_idx = 0
+        self._user_focus = 0                    # focus the user (or we) chose; Kodi's init-time focus doesn't count
+        self._inited = False
+        self._pl_busy = False
+        self._pl_result = None
+        self._pl_error = False
+
+    # -- lifecycle -------------------------------------------------------------------
+
+    def onInit(self) -> None:
+        if self._inited:
+            # Back from fullscreen video (Kodi re-inits the window): make sure
+            # everything is still there, and keep the focus where it was.
+            self._reapply()
+            return
+        self._inited = True
+        self._apply_model(self._model(self.state))
+        self._default_focus()
+        if self.state.finale:
+            self._spawn(self._tick_loop, "countdown")
+
+    def shutdown(self, wait: float = 2.0) -> None:
+        """Stop the window's threads (call after doModal returns). Workers in
+        the middle of a request finish it on their own; nothing is applied
+        after this."""
+        self._stop.set()
+        end = time.time() + wait
+        for t in self._threads:
+            if t is not threading.current_thread():
+                t.join(max(0.0, end - time.time()))
+        self._threads = []
+
+    def _close(self, result=(CLOSED,)) -> None:
+        self.result = result
+        self._stop.set()
+        self.close()
+
+    def _spawn(self, fn: Callable[[], None], name: str) -> None:
+        def run():
+            try:
+                fn()
+            except Exception as e:  # a worker must never take the window down
+                util.log("{} failed: {!r}".format(name, e), xbmc.LOGERROR)
+        t = threading.Thread(target=run, name="doomsday-" + name)
+        t.daemon = True
+        self._threads = [x for x in self._threads if x.is_alive()] + [t]
+        t.start()
+
+    def _sleep(self, seconds: float) -> bool:
+        """Wait; True if the window closed or Kodi is quitting meanwhile."""
+        end = time.time() + seconds
+        while True:
+            left = end - time.time()
+            if left <= 0:
+                return self._stop.is_set()
+            if self._stop.wait(min(0.5, left)) or self._monitor.abortRequested():
+                return True
+
+    # -- properties ------------------------------------------------------------------
+
+    def _model(self, state: PathState) -> bind.HomeModel:
+        c = self.ctx
+        return bind.home(state, c.layout, c.manifest, c.app.api, user=c.user, now=time.time(),
+                         playlist=self._playlist_props(state))
+
+    def _set(self, changed: Dict[str, str]) -> None:
+        """Set properties (lock held). dd.ready goes last so the loading overlay
+        lifts only once everything else is in place."""
+        ready = changed.get(ids.READY)
+        for k, v in changed.items():
+            if k != ids.READY:
+                self.setProperty(k, v)
+                self._applied[k] = v
+        if ready is not None:
+            self.setProperty(ids.READY, ready)
+            self._applied[ids.READY] = ready
+
+    def _apply_model(self, model: bind.HomeModel) -> None:
+        with self._lock:
+            self._full = dict(model.props)
+            target = bind.virtualize(self._full, self.ctx.layout, self._focus_idx)
+            self._set(bind.diff(self._applied, target))
+            self._apply_progress(model.progress)
+            self._apply_faces(model.faces)
+
+    def _apply_progress(self, progress: Dict[int, int]) -> None:
+        for cid, pct in progress.items():
+            if self._progress.get(cid, 0) == pct:
+                # Progress controls start at 0: a 0 we never changed needs no call
+                # (and the skin may not even have a bar on that stop).
+                self._progress[cid] = pct
+                continue
+            self._progress[cid] = pct
+            try:
+                self.getControl(cid).setPercent(pct)
+            except (RuntimeError, TypeError, AttributeError):
+                pass
+
+    def _apply_faces(self, faces: Dict[int, List[bind.Face]]) -> None:
+        for c, new in faces.items():
+            old = self._faces.get(c)
+            if old == new or (not new and not old):
+                # Nothing to change (a chapter without debuts has no list in the skin).
+                self._faces[c] = new
+                continue
+            try:
+                ctl = self.getControl(ids.chapter_faces(c))
+            except (RuntimeError, TypeError):
+                self._faces[c] = new
+                continue
+            if old is not None and bind.same_faces(old, new) and ctl.size() == len(new):
+                # Same people: update in place so a focused list keeps its position.
+                for i, f in enumerate(new):
+                    if old[i] != f:
+                        detail.update_face_item(ctl.getListItem(i), f)
+            else:
+                ctl.reset()
+                if new:
+                    ctl.addItems(detail.face_items(new))
+            self._faces[c] = new
+
+    def _reapply(self) -> None:
+        with self._lock:
+            if self.getProperty(ids.READY) != "1":
+                # Properties normally survive a re-init; if they didn't, set them all again.
+                applied, self._applied = self._applied, {}
+                self._set(applied)
+            progress, self._progress = self._progress, {}
+            self._apply_progress(progress)
+            faces, self._faces = self._faces, {}
+            for c, f in faces.items():
+                if not f:
+                    continue
+                try:
+                    if self.getControl(ids.chapter_faces(c)).size() == len(f):
+                        self._faces[c] = f      # still there: leave the list alone
+                except (RuntimeError, TypeError):
+                    self._faces[c] = f
+            self._apply_faces(faces)
+        # Kodi re-applies the skin's default control on re-init; put the focus
+        # back where the user left it.
+        target = self._user_focus
+        if target and self._focused() != target and self._focus_survives(target):
+            self._focus(target, tries=5)
+
+    # -- focus and virtualization ------------------------------------------------------
+
+    def _focused(self) -> int:
+        try:
+            return self.getFocusId()
+        except (RuntimeError, TypeError):
+            return 0
+
+    def _default_focus(self) -> None:
+        p = self._full
+        tabs = self.ctx.tabs
+        if self.ctx.focus_tab and self.ctx.route in tabs[:MAX_TABS]:
+            target = ids.TAB_BASE + tabs.index(self.ctx.route)
+        elif p.get(ids.HERO_PLAY):
+            target = ids.BTN_PLAY
+        elif not p.get(ids.HERO_EMPTY):
+            target = ids.BTN_DETAILS
+        else:
+            target = ids.TAB_BASE  # CONTRACT.md: the first tab
+        if not self._focus(target) and target != ids.TAB_BASE:
+            self._focus(ids.TAB_BASE)
+
+    def _focus(self, control_id: int, tries: int = 10) -> bool:
+        ok = detail.focus_control(self, control_id, tries)
+        if ok:
+            self._user_focus = control_id
+            self._follow_focus(control_id)
+        return ok
+
+    def _follow_focus(self, control_id: int) -> None:
+        if not control_id:
+            return
+        idx = bind.focus_index(control_id, self.ctx.layout)
+        with self._lock:
+            if idx == self._focus_idx:
+                return
+            self._focus_idx = idx
+            target = bind.virtualize(self._full, self.ctx.layout, idx)
+            self._set(bind.diff(self._applied, target))
+
+    def onFocus(self, control_id: int) -> None:
+        self._follow_focus(control_id)
+
+    # -- remote ------------------------------------------------------------------------
+
+    def onAction(self, action) -> None:
+        aid = action.getId()
+        if aid in MOVE_ACTIONS:
+            self._user_focus = self._focused() or self._user_focus
+        if aid in BACK_ACTIONS:
+            self._close((CLOSED,))
+        elif aid == xbmcgui.ACTION_CONTEXT_MENU:
+            self._options()
+        elif aid == xbmcgui.ACTION_SHOW_INFO:
+            node = self._node_for_control(self._focused())
+            if node:
+                self._detail(node)
+        elif aid in MOVE_ACTIONS:
+            self._follow_focus(self._focused())
+
+    def onClick(self, control_id: int) -> None:
+        cid = control_id
+        self._user_focus = cid
+        if cid == ids.BTN_PLAY:
+            nu = logic.next_up(self.state)
+            if nu and nu.item_id:
+                self._play(nu)
+        elif cid == ids.BTN_DETAILS:
+            feat = logic.featured(self.state)
+            if feat:
+                self._detail(feat)
+        elif cid == ids.BTN_ONMAP:
+            self._focus_on_map()
+        elif ids.TAB_BASE <= cid < ids.TAB_BASE + MAX_TABS:
+            self._switch_route(cid - ids.TAB_BASE)
+        elif cid == ids.BTN_PLAYLIST:
+            self._sync_playlist()
+        elif cid == ids.BTN_OPTIONS:
+            self._options()
+        elif cid == ids.FINALE_BTN:
+            self._finale_info()
+        elif ids.stop_index(cid) >= 0 or ids.chapter_index(cid) >= 0:
+            c = ids.chapter_index(cid)
+            if c >= 0 and cid == ids.chapter_button(c):
+                chapters = self.ctx.layout.get("chapters") or []
+                if c < len(chapters):
+                    self._focus(ids.stop_button(int(chapters[c]["offset"])), tries=3)
+                return
+            node = self._node_for_control(cid)
+            if node:
+                self._detail(node)
+
+    def _node_for_control(self, cid: int) -> Optional[NodeState]:
+        n = ids.stop_index(cid)
+        if n >= 0:
+            stops = self.ctx.layout.get("stops") or []
+            return self.state.node(stops[n]["key"]) if n < len(stops) else None
+        c = ids.chapter_index(cid)
+        if c >= 0 and cid == ids.chapter_faces(c):
+            try:
+                item = self.getControl(cid).getSelectedItem()
+            except (RuntimeError, TypeError):
+                return None
+            return self.state.node(item.getProperty(ids.FACE_KEY)) if item else None
+        if cid in (ids.BTN_DETAILS, ids.BTN_PLAY):
+            return logic.featured(self.state)
+        return None
+
+    # -- actions -----------------------------------------------------------------------
+
+    def _detail(self, node: NodeState) -> None:
+        model = bind.detail(node, self.state, self.ctx.manifest, self.ctx.app.api)
+        choice = detail.show(model)
+        if choice == detail.PLAY:
+            self._play(node)
+        elif choice == detail.EPISODES:
+            self._play(node, episodes=True)
+
+    def _play(self, node: NodeState, episodes: bool = False) -> None:
+        pb = self.ctx.playback
+        if pb is None:
+            util.notify("Playback isn’t available in this build.")
+            return
+        try:
+            if episodes:
+                pb.choose_episode(node)
+            else:
+                pb.play(node, resume=True)
+        except Exception as e:
+            util.log("playback failed for {}: {!r}".format(node.key, e), xbmc.LOGERROR)
+            util.notify("Couldn’t start {}.".format(node.title), icon=xbmcgui.NOTIFICATION_ERROR)
+
+    def _focus_on_map(self) -> None:
+        node = logic.next_up(self.state) or logic.featured(self.state)
+        n = bind.stop_of_key(self.ctx.layout, node.key if node else None)
+        if n < 0:
+            util.notify("That title isn’t on this map yet. Check for a new build.")
+            return
+        self._focus(ids.stop_button(n))
+
+    def _switch_route(self, i: int) -> None:
+        tabs = self.ctx.tabs
+        if i >= len(tabs) or tabs[i] == self.ctx.route:
+            return
+        rid = tabs[i]
+        if rid not in [r.id for r in self.ctx.pack.routes]:
+            util.notify("Your server doesn’t have that route.")
+            return
+        try:
+            with busy():
+                state = self.ctx.app.api.route(self.ctx.pack.id, rid)
+                # Parse the next window's XML now, so the gap between closing
+                # this window and opening that one stays a frame or two.
+                try:
+                    nxt = new_window(rid)
+                except Exception as e:  # Kodi raises RuntimeError for a missing or broken XML
+                    util.log("no window for route {}: {!r}".format(rid, e), xbmc.LOGWARNING)
+                    nxt = None
+        except HttpError as e:
+            util.log("route {} failed: {}".format(rid, e), xbmc.LOGWARNING)
+            util.notify(describe_error(e, self.ctx.app.session.borrowed), icon=xbmcgui.NOTIFICATION_ERROR)
+            return
+        if nxt is None:
+            util.notify("This build has no map for that route. Check for a new build.")
+            return
+        self._close((ROUTE, rid, state, nxt))
+
+    def _finale_info(self) -> None:
+        fin = self.state.finale
+        if not fin:
+            return
+        try:
+            when = "In theaters " + cdown.format_date(fin.release_date)
+            days = cdown.days_until(fin.release_date)
+        except ValueError:
+            return
+        line = "{} {} to go.".format(days, "day" if days == 1 else "days") if days > 0 else "Out now."
+        xbmcgui.Dialog().ok(fin.title, "{}[CR]{}".format(when, line))
+
+    # -- refresh -----------------------------------------------------------------------
+
+    def refresh(self, silent: bool = True) -> bool:
+        """Fetch the route again and apply only what changed (focus stays put).
+        Blocking: call from a worker thread, or from a callback inside busy()."""
+        with self._fetch_lock:
+            try:
+                state = self.ctx.app.api.route(self.ctx.pack.id, self.ctx.route)
+            except HttpError as e:
+                util.log("refresh failed: {}".format(e), xbmc.LOGWARNING)
+                if not silent:
+                    util.notify(describe_error(e, self.ctx.app.session.borrowed), icon=xbmcgui.NOTIFICATION_ERROR)
+                return False
+            if self._stop.is_set():
+                return False
+            self.state = state
+            self._apply_model(self._model(state))
+        if not self._focus_survives(self._focused() or self._user_focus):
+            self._default_focus()
+        return True
+
+    def _focus_survives(self, cid: int) -> bool:
+        """False when a refresh hid the focused control (the hero buttons
+        depend on our properties; everything else stays)."""
+        p = self._full
+        if cid == ids.BTN_PLAY:
+            return bool(p.get(ids.HERO_PLAY))
+        if cid == ids.BTN_DETAILS:
+            return not p.get(ids.HERO_EMPTY)
+        if cid == ids.BTN_ONMAP:
+            return p.get(ids.HERO_TAG) in ("upnext", "continue")
+        return bool(cid)
+
+    def on_playback_stopped(self) -> None:
+        """Playback we started has ended (called on Kodi's player thread)."""
+        if self._stop.is_set():
+            return
+
+        def later():
+            waited = 0
+            for at in REFRESH_AFTER_PLAYBACK:
+                if self._sleep(at - waited):
+                    return
+                waited = at
+                self.refresh(silent=True)
+        self._spawn(later, "after-playback")
+
+    # -- countdown ---------------------------------------------------------------------
+
+    def _tick_loop(self) -> None:
+        while True:
+            # Wake just after the next whole second; closing the window wakes it at once.
+            if self._stop.wait(1.0 - (time.time() % 1.0) + 0.01) or self._monitor.abortRequested():
+                return
+            if xbmc.getCondVisibility("VideoPlayer.IsFullscreen"):
+                continue
+            self._tick(time.time())
+
+    def _tick(self, now: float) -> None:
+        cd = bind.countdown(self.state.finale, self.ctx.manifest, now)
+        with self._lock:
+            if self._stop.is_set():
+                return
+            self._full.update(cd)
+            self._set({k: v for k, v in cd.items() if self._applied.get(k) != v})
+
+    # -- playlist ----------------------------------------------------------------------
+
+    def _playlist_props(self, state: PathState) -> Dict[str, str]:
+        return bind.playlist_props(state.progress.owned, busy=self._pl_busy, result=self._pl_result,
+                                   error=self._pl_error)
+
+    def _show_playlist(self) -> None:
+        props = self._playlist_props(self.state)
+        with self._lock:
+            self._full.update(props)
+            self._set({k: v for k, v in props.items() if self._applied.get(k) != v})
+
+    def _sync_playlist(self) -> None:
+        if self._pl_busy:
+            return
+        if self.state.progress.owned <= 0:
+            self._pl_error = False
+            self._show_playlist()
+            return
+        self._pl_busy = True
+        self._pl_error = False
+        self._show_playlist()
+        c = self.ctx
+
+        def work():
+            try:
+                self._pl_result = c.app.api.sync_playlist(c.pack.id, c.route)
+                self._pl_error = False
+            except HttpError as e:
+                util.log("playlist sync failed: {}".format(e), xbmc.LOGWARNING)
+                self._pl_error = True
+            finally:
+                self._pl_busy = False
+            if not self._stop.is_set():
+                self._show_playlist()
+        self._spawn(work, "playlist")
+
+    # -- options -----------------------------------------------------------------------
+
+    def _options(self) -> None:
+        missing = logic.missing(self.state)
+        items = ["Refresh", "Missing titles ({})".format(len(missing)), "Connection check",
+                 "Check for a new build", "Sign out"]
+        i = xbmcgui.Dialog().select("Doomsday", items)
+        if i == 0:
+            with busy():
+                ok = self.refresh(silent=False)
+            if ok:
+                util.notify("Up to date.", 2000)
+        elif i == 1:
+            self._missing(missing)
+        elif i == 2:
+            from . import check
+            check.run()
+        elif i == 3:
+            from . import updates
+            updates.check_now()
+        elif i == 4:
+            self._sign_out()
+
+    def _missing(self, missing: List[NodeState]) -> None:
+        if not missing:
+            xbmcgui.Dialog().ok("Doomsday", "Everything on this route is in your library.")
+            return
+        items = []
+        for n in missing:
+            li = xbmcgui.ListItem(label=n.title, label2="{}{}".format(n.year, " · Series" if n.type == "tv" else ""))
+            li.setArt({"thumb": self.ctx.app.api.poster(n, bind.POSTER_W)})
+            items.append(li)
+        i = xbmcgui.Dialog().select("Not in your library yet", items, useDetails=True)
+        if 0 <= i < len(missing):
+            self._detail(missing[i])
+
+    def _sign_out(self) -> None:
+        s = self.ctx.app.session
+        if s.borrowed:
+            xbmcgui.Dialog().ok("Doomsday", "Doomsday uses Jellyfin for Kodi’s sign-in.[CR]"
+                                            "Sign out in Jellyfin for Kodi to use a different account.")
+            return
+        if not xbmcgui.Dialog().yesno("Doomsday", "Sign out of {}?".format(s.server_name or s.server)):
+            return
+        self.ctx.app.sign_out()
+        self._close((SIGN_OUT,))

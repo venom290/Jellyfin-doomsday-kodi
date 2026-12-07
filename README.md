@@ -34,17 +34,17 @@ This is early development. Builds are published often for testing on the SHIELD.
 | Part | State |
 |---|---|
 | Install and auto-update from the Kodi repository | Working |
+| Map screen: hero, countdown, saga bar, routes, chapters with character debuts, road, finale | Ready to test on the SHIELD |
+| Details, playback through the Kodi library (with resume), episode picker, saving a route as a playlist | Ready to test on the SHIELD |
+| Jellyfin for Kodi sign-in reuse; Doomsday's own Quick Connect or password sign-in | Ready to test on the SHIELD |
 | Connection check (Jellyfin for Kodi, server, plugin, library mapping) | Working |
-| Map screen: hero, countdown, routes, chapters, road, finale | In progress |
-| Details, playback through the Kodi library, playlists | In progress |
-| Doomsday's own sign-in (Quick Connect or password) | In progress |
 
 The full design is in [docs/kodi/PORTING_PLAN.md](docs/kodi/PORTING_PLAN.md).
 
 ## Install
 
 You need:
-- **Jellyfin 12.4+** with the **Doomsday** plugin. In *Dashboard → Plugins → Repositories*, add `https://raw.githubusercontent.com/tjklint/jellyfin-doomsday/gh-pages/manifest.json`, then install **Doomsday** from the catalog and restart.
+- **Jellyfin 12.4+** with the **Doomsday** plugin. This repository publishes its own build of it. In *Dashboard → Plugins → Repositories*, add `https://venom290.github.io/Jellyfin-doomsday-kodi/jellyfin/manifest.json`, then install **Doomsday** from the catalog and restart. Upstream's plugin also works; see [kodi/INSTALL.md](kodi/INSTALL.md#the-jellyfin-plugin) for how the two relate.
 - **Kodi 21** (Omega). **Jellyfin for Kodi** is recommended.
 
 Then, in Kodi:
@@ -64,6 +64,7 @@ Everything for Kodi is in [`kodi/`](kodi/):
 | `kodi/script.doomsday/` | The add-on (Python 3.8+, no dependencies) |
 | `kodi/tools/build_assets.py`, `gen_skin.py` | Pre-render display text, digits, textures and road strips, then generate one window per route. Kodi add-ons can't ship fonts, so display text is drawn into images. |
 | `kodi/tools/build_repo.py`, `publish_repo.py`, `serve_repo.py` | Build the Kodi repository, publish it to the `gh-pages` branch, or serve it on your LAN |
+| `kodi/tools/publish_plugin.py` | Build the Jellyfin plugin and publish it as a Jellyfin plugin repository under `jellyfin/` on `gh-pages` |
 | `kodi/tools/fake_server.py` | A stand-in Jellyfin server with the Doomsday API, for testing without a real server |
 | `kodi/dev/` | A desktop Kodi test harness. It runs headless Kodi instances, drives them over JSON-RPC and takes screenshots. |
 | `kodi/tests/` | pytest suite |
@@ -77,7 +78,7 @@ python3 -m pytest kodi/tests -q
 python3 kodi/tools/publish_repo.py --branch gh-pages --base-url https://venom290.github.io/Jellyfin-doomsday-kodi/
 ```
 
-The rest of this repository is the upstream Jellyfin plugin (`src/`, `web/`, `packs/`, `tests/`), kept so the two can stay in step. Its build and development notes are in the [upstream README](https://github.com/tjklint/jellyfin-doomsday#develop). Install the plugin from upstream's catalog, not from this repository.
+The rest of this repository is the Jellyfin plugin (`src/`, `web/`, `packs/`, `tests/`), kept in step with upstream. Its build and development notes are in the [upstream README](https://github.com/tjklint/jellyfin-doomsday#develop). `kodi/tools/publish_plugin.py` builds it and publishes it to the plugin repository on `gh-pages`.
 
 ## Credits and license
 

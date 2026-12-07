@@ -4,11 +4,38 @@ These are development builds for testing. You install them once from Kodi's File
 
 ## What you need first
 
-- **Jellyfin 12.4 or newer** with the **Doomsday** plugin installed. To install it, open Jellyfin and go to *Dashboard → Plugins → Repositories*. Add `https://raw.githubusercontent.com/tjklint/jellyfin-doomsday/gh-pages/manifest.json`. Then install **Doomsday** from the catalog and restart Jellyfin.
+- **Jellyfin 12.4 or newer** with the **Doomsday** plugin installed. See [The Jellyfin plugin](#the-jellyfin-plugin) below.
 - **Kodi 21** on the SHIELD. *Jellyfin for Kodi* (plugin.video.jellyfin) is optional but recommended:
   - If it is signed in, Doomsday uses its sign-in, so you don't sign in again.
   - If it syncs your library, playback goes through your Kodi library, so resume points and watched status work as usual.
-- **A web address that serves the builds.** This is the "source" you add in the File manager. See [Where the builds are served from](#where-the-builds-are-served-from) below.
+- **The build address**, `https://venom290.github.io/Jellyfin-doomsday-kodi/`. This is the "source" you add in the File manager. GitHub Pages has to be turned on once; see [Where the builds are served from](#where-the-builds-are-served-from) below.
+
+## The Jellyfin plugin
+
+This repository publishes its own build of the Doomsday server plugin, next to the Kodi builds:
+
+1. In Jellyfin, go to *Dashboard → Plugins → Repositories*, add a repository named `Doomsday for Kodi` with the URL below, and save:
+
+   ```
+   https://venom290.github.io/Jellyfin-doomsday-kodi/jellyfin/manifest.json
+   ```
+
+2. Go to *Dashboard → Plugins → Catalog*, open **Doomsday** and install it.
+3. Restart Jellyfin.
+
+Versions are the upstream version plus a build number: `1.0.1.1` is upstream 1.0.1, build 1. The plugin keeps upstream's id, so:
+
+- If you already have upstream's Doomsday 1.0.1, Jellyfin shows this build as an update.
+- If you also keep upstream's repository (`https://raw.githubusercontent.com/tjklint/jellyfin-doomsday/gh-pages/manifest.json`), a newer upstream release would replace this build. Remove upstream's repository to stay on this one.
+- Either plugin works with the Kodi add-on. This build is where Kodi-specific server features will land.
+
+Maintainers publish a new plugin build with:
+
+```
+python3 kodi/tools/publish_plugin.py --branch gh-pages --base-url https://venom290.github.io/Jellyfin-doomsday-kodi/
+```
+
+This needs Node 22+ and the .NET 10 SDK. The script builds the map, builds the plugin, runs its tests, and updates `jellyfin/manifest.json`. It keeps the last three versions.
 
 ## One-time setup on the SHIELD
 
@@ -46,26 +73,33 @@ Each build has a version like `0.1.9124`. The last number goes up with every bui
 
 ## Where the builds are served from
 
-The SHIELD has to download the builds over HTTP. There are two options:
+Builds are published to the `gh-pages` branch of this repository and served by GitHub Pages at:
 
-| | **A. GitHub Pages (recommended)** | **B. A computer on your network** |
-|---|---|---|
-| Address | `https://<you>.github.io/<builds-repo>/` | `http://<computer-ip>:8090/` |
-| New builds reach the SHIELD | About 1 minute after they are pushed, from anywhere | When that computer has pulled them |
-| What you do once | Create one public repository for the builds and add it to the Claude session | Leave a small Python server running on a PC, NAS or the Jellyfin box |
-| Privacy | The built add-on is public: GPL code and generated artwork. No server addresses, tokens or personal data | Stays on your network |
+```
+https://venom290.github.io/Jellyfin-doomsday-kodi/
+```
 
-**A. GitHub Pages.**
-1. Create an empty public repository, for example `doomsday-kodi-builds`.
-2. Turn on Pages for it: *Settings → Pages → Deploy from a branch → `main` / root*.
-3. Each build is pushed to that repository.
+That is the address to add as the File manager source. Type it exactly as shown, including the capital letters, the `https://` and the trailing `/`.
 
-**B. Local server.**
-1. Pick a computer that stays on, and give it a fixed address on your network.
-2. Each build is committed to the `kodi-dist` branch of this repository, with that address built in. The repository add-on has to know where to look for updates, so the address must be fixed before building.
-3. On the computer, clone that branch.
-4. Run its `serve_repo.py`. Use `serve_repo.py`, not `python -m http.server`: Kodi's *Install from zip file* needs HTTP range requests.
-5. Pull the branch to get each new build.
+**Turning on Pages (once):**
+1. On GitHub, open the repository's *Settings → Pages*.
+2. Under *Build and deployment*, set *Source* to *Deploy from a branch*.
+3. Choose the `gh-pages` branch and the `/ (root)` folder, then *Save*.
+4. Wait about a minute, then open the address in a browser. You should see a page listing `repository.doomsday-1.0.0.zip`.
+
+**Notes:**
+- GitHub Pages on a private repository needs a paid GitHub plan (Pro or above). On the free plan, *Settings → Pages* asks you to upgrade or make the repository public.
+- A Pages site is public even when the repository is private. Only the built add-on is published: GPL code and generated artwork, with no server addresses, tokens or personal data. The source stays private.
+
+**Publishing a build:**
+
+```
+python3 kodi/tools/publish_repo.py --branch gh-pages --base-url https://venom290.github.io/Jellyfin-doomsday-kodi/
+```
+
+Pages deploys within about a minute of each push.
+
+**Fallback without Pages:** any computer on your network can serve a build with `kodi/tools/serve_repo.py`. Use `serve_repo.py`, not `python -m http.server`: Kodi's *Install from zip file* needs HTTP range requests. Build with `--base-url http://<computer-ip>:8090/` so the repository add-on points there.
 
 ## Troubleshooting
 
