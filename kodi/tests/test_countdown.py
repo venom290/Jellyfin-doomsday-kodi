@@ -56,6 +56,20 @@ def test_days_until_floors_and_never_goes_negative():
     assert cd.days_until("2026-12-18", now=t + 5 * 86400) == 0
 
 
+def test_released_from_local_midnight():
+    t = cd.target_epoch("2026-12-18")
+    assert not cd.released("2026-12-18", now=t - 1)
+    assert cd.released("2026-12-18", now=t) and cd.released("2026-12-18", now=t + 86400)
+
+
+def test_moment():
+    import datetime as dt
+    assert cd.moment(dt.datetime(2026, 12, 7, 20, 50)) == time.mktime((2026, 12, 7, 20, 50, 0, 0, 0, -1))
+    assert cd.moment(dt.date(2026, 12, 6)) == time.mktime((2026, 12, 6, 12, 0, 0, 0, 0, -1))
+    for today in (dt.date.today(), None):
+        assert abs(cd.moment(today) - time.time()) < 5
+
+
 def test_format_date():
     assert cd.format_date("2026-12-18") == "Dec 18, 2026"
     assert cd.format_date("2027-05-01") == "May 1, 2027"

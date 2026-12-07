@@ -39,10 +39,13 @@ def data(next_up=True, release="2026-12-18"):
 
 
 def test_startup_text_days_and_released():
-    assert svc.startup_text(data(), dt.date(2026, 12, 7)) == \
-        "11 days until Avengers: Doomsday · Up next: Guardians of the Galaxy"
-    assert svc.startup_text(data(), dt.date(2026, 12, 17)) == \
+    # The same whole days as the map (UX-10): 10 at 20:50 on Dec 7.
+    assert svc.startup_text(data(), dt.datetime(2026, 12, 7, 20, 50)) == \
+        "10 days until Avengers: Doomsday · Up next: Guardians of the Galaxy"
+    assert svc.startup_text(data(), dt.date(2026, 12, 16)) == \
         "1 day until Avengers: Doomsday · Up next: Guardians of the Galaxy"
+    assert svc.startup_text(data(), dt.date(2026, 12, 17)) == \
+        "Avengers: Doomsday is out tomorrow · Up next: Guardians of the Galaxy"
     assert svc.startup_text(data(next_up=False), dt.date(2026, 12, 18)) == "Avengers: Doomsday is out now"
     assert svc.startup_text(data(), dt.date(2026, 12, 25)) == \
         "Avengers: Doomsday is out now · Up next: Guardians of the Galaxy"
