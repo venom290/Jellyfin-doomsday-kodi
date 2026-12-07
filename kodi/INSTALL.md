@@ -60,6 +60,26 @@ The first time it runs, Doomsday tries the following in order:
 - the *Jellyfin for Kodi* sign-in;
 - otherwise, its own sign-in, by Quick Connect code or by username and password.
 
+## Remote
+
+The 2019 SHIELD remote has no Info, Page or Channel buttons, so a few things in Doomsday are on long presses. On the map:
+
+| Button | Does |
+|---|---|
+| D-pad | Moves around. Down from the route tabs goes straight to the title that's up next. Left and Right on a title jump to the previous or next chapter. |
+| OK | Opens the focused title's details, or presses the focused button. |
+| Hold OK | The focused title's actions: Watch, Choose episode, Play route from here, Mark watched and more. Anywhere else it opens the options. |
+| ⏯ Play/Pause | Watches the focused title, from where you stopped. |
+| Hold ⏯ | Opens the focused title's details. |
+| ⏪ ⏩ Rewind, Fast forward | Jump to the previous or next chapter. Past the last chapter, ⏩ goes to the finale. |
+| Back | Goes back to the route tabs. On the tabs or at the top, it closes Doomsday. |
+
+While a video plays, ⏯ ⏪ ⏩ control the video as usual.
+
+Nothing depends on a long press. Everything under *hold OK* is also under **MORE** in a title's details, and the options (Refresh, Not in your library, Connection check, Check for a new build, Settings, Sign out) are the **MORE** button next to the route tabs.
+
+The **≡** button does nothing in Kodi at first, because the SHIELD uses it for its own settings. To use it in Kodi, go to the SHIELD's *Settings → Remotes & Accessories → Customize Settings button* and set it to the app's menu. In Doomsday it then works like holding OK.
+
 ## Doomsday on your home screen
 
 Doomsday comes as two add-ons. Kodi installs and updates both together.
