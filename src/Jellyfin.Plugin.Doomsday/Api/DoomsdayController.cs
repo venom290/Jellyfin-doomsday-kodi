@@ -3,7 +3,9 @@ using System.Reflection;
 using Jellyfin.Plugin.Doomsday.Artwork;
 using Jellyfin.Plugin.Doomsday.Packs;
 using Jellyfin.Plugin.Doomsday.Paths;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -19,6 +21,7 @@ namespace Jellyfin.Plugin.Doomsday.Api;
 public class DoomsdayController : ControllerBase
 {
     private const string WebPrefix = "web/";
+    private const string GrayEffect = "gray";
     private static readonly Assembly PluginAssembly = typeof(DoomsdayController).Assembly;
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
     private static readonly HashSet<string> WebResources = PluginAssembly
@@ -27,19 +30,33 @@ public class DoomsdayController : ControllerBase
         .ToHashSet(StringComparer.Ordinal);
 
     private readonly IUserManager _userManager;
+    private readonly ILibraryManager _libraryManager;
     private readonly PathStateService _paths;
     private readonly PlaylistService _playlists;
     private readonly ArtworkCache _artwork;
     private readonly PackRegistry _packs;
 
-    public DoomsdayController(IUserManager userManager, PathStateService paths, PlaylistService playlists, ArtworkCache artwork, PackRegistry packs)
+    public DoomsdayController(IUserManager userManager, ILibraryManager libraryManager, PathStateService paths, PlaylistService playlists, ArtworkCache artwork, PackRegistry packs)
     {
         _userManager = userManager;
+        _libraryManager = libraryManager;
         _paths = paths;
         _playlists = playlists;
         _artwork = artwork;
         _packs = packs;
     }
+
+    /// <summary>
+    /// The plugin's version, API level and optional features, with a fingerprint of each pack's
+    /// titles. Anonymous, so clients can check what the server offers before signing in.
+    /// </summary>
+    /// <returns>Version information.</returns>
+    [HttpGet("api/version")]
+    [AllowAnonymous]
+    [Produces(MediaTypeNames.Application.Json)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<VersionResponse> GetVersion() =>
+        VersionResponse.Create(PluginAssembly.GetName().Version?.ToString() ?? "0.0.0.0", _packs.All);
 
     /// <summary>
     /// Poster for a pack title, including ones the user doesn't own, fetched once via Jellyfin's
@@ -48,13 +65,14 @@ public class DoomsdayController : ControllerBase
     /// </summary>
     /// <param name="type">"movie" or "tv".</param>
     /// <param name="tmdb">TMDB id.</param>
+    /// <param name="fx">Optional effect: "gray" for a greyscale copy.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The image.</returns>
     [HttpGet("api/art/poster/{type}/{tmdb:int}")]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetPoster(string type, int tmdb, CancellationToken ct)
+    public async Task<IActionResult> GetPoster(string type, int tmdb, [FromQuery] string? fx, CancellationToken ct)
     {
         var kind = type.Equals("tv", StringComparison.OrdinalIgnoreCase) ? NodeType.Tv : NodeType.Movie;
         if (!_packs.HasTitle(kind, tmdb))
@@ -68,8 +86,7 @@ public class DoomsdayController : ControllerBase
             return NotFound();
         }
 
-        Response.Headers.CacheControl = "public, max-age=604800";
-        return PhysicalFile(file, MediaTypeNames.Image.Jpeg);
+        return await CachedImage(file, MediaTypeNames.Image.Jpeg, fx, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -108,13 +125,14 @@ public class DoomsdayController : ControllerBase
 
     /// <summary>Headshot for an actor listed in a pack, cached on the server.</summary>
     /// <param name="slug">Actor slug, e.g. "chadwick-boseman".</param>
+    /// <param name="fx">Optional effect: "gray" for a greyscale copy.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The image.</returns>
     [HttpGet("api/art/person/{slug}")]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetPerson(string slug, CancellationToken ct)
+    public async Task<IActionResult> GetPerson(string slug, [FromQuery] string? fx, CancellationToken ct)
     {
         var actor = _packs.FindActor(slug);
         if (actor is null)
@@ -128,8 +146,44 @@ public class DoomsdayController : ControllerBase
             return NotFound();
         }
 
+        return await CachedImage(file, MediaTypeNames.Image.Jpeg, fx, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A library person's photo, scaled down and optionally greyscale, for clients that can't process
+    /// images themselves (unmet characters are shown in grey). Anonymous like Jellyfin's own image
+    /// endpoints, and limited to people who play a character in a pack.
+    /// </summary>
+    /// <param name="itemId">The person's library item id (a character's PersonId).</param>
+    /// <param name="fx">Optional effect: "gray" for a greyscale copy.</param>
+    /// <param name="width">Width in pixels; rounded up to one of a few sizes.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The image.</returns>
+    [HttpGet("api/art/item/{itemId:guid}/primary")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetItemPrimary(Guid itemId, [FromQuery] string? fx, [FromQuery] int? width, CancellationToken ct)
+    {
+        if (_libraryManager.GetItemById(itemId) is not Person person || !_packs.HasActor(person.Name))
+        {
+            return NotFound();
+        }
+
+        var image = person.GetImageInfo(ImageType.Primary, 0);
+        if (image is null || !image.IsLocalFile || !System.IO.File.Exists(image.Path))
+        {
+            return NotFound();
+        }
+
+        var file = await _artwork.GetItemImageAsync(itemId, image.Path, ArtworkCache.SnapWidth(width), IsGray(fx), ct).ConfigureAwait(false);
+        if (!ContentTypes.TryGetContentType(file, out var contentType))
+        {
+            contentType = MediaTypeNames.Image.Jpeg;
+        }
+
         Response.Headers.CacheControl = "public, max-age=604800";
-        return PhysicalFile(file, MediaTypeNames.Image.Jpeg);
+        return PhysicalFile(file, contentType);
     }
 
     /// <summary>
@@ -137,13 +191,14 @@ public class DoomsdayController : ControllerBase
     /// server and cached; only file names listed in a pack are served.
     /// </summary>
     /// <param name="file">TMDB image file name, e.g. "abc.jpg".</param>
+    /// <param name="fx">Optional effect: "gray" for a greyscale copy.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The image.</returns>
     [HttpGet("api/art/tmdb/{file}")]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetTmdbImage(string file, CancellationToken ct)
+    public async Task<IActionResult> GetTmdbImage(string file, [FromQuery] string? fx, CancellationToken ct)
     {
         if (!TmdbImageFile.IsValid(file) || !_packs.HasTmdbImage(file))
         {
@@ -156,8 +211,25 @@ public class DoomsdayController : ControllerBase
             return NotFound();
         }
 
+        return await CachedImage(path, file.EndsWith(".png", StringComparison.Ordinal) ? MediaTypeNames.Image.Png : MediaTypeNames.Image.Jpeg, fx, ct).ConfigureAwait(false);
+    }
+
+    private static bool IsGray(string? fx) => string.Equals(fx, GrayEffect, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Serves a cached artwork file, or its greyscale copy for fx=gray (the original if that can't be made).</summary>
+    private async Task<IActionResult> CachedImage(string path, string contentType, string? fx, CancellationToken ct)
+    {
+        if (IsGray(fx))
+        {
+            var gray = await _artwork.GetGrayAsync(path, ct).ConfigureAwait(false);
+            if (!string.Equals(gray, path, StringComparison.Ordinal))
+            {
+                (path, contentType) = (gray, MediaTypeNames.Image.Jpeg);
+            }
+        }
+
         Response.Headers.CacheControl = "public, max-age=604800";
-        return PhysicalFile(path, file.EndsWith(".png", StringComparison.Ordinal) ? MediaTypeNames.Image.Png : MediaTypeNames.Image.Jpeg);
+        return PhysicalFile(path, contentType);
     }
 
     /// <summary>The signed-in user's progress on one route of a pack.</summary>

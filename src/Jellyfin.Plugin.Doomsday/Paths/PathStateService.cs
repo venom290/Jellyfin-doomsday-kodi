@@ -53,7 +53,16 @@ public sealed class PathStateService
 
         var nodesByKey = pack.Nodes.ToDictionary(n => n.Key, StringComparer.Ordinal);
         var routeNodes = route.Keys.Select(k => nodesByKey[k]).ToList();
-        var owned = FindOwned(user, routeNodes);
+
+        // The finale is looked up with the nodes (same query), so clients can play it once it's owned.
+        var tmdbIds = routeNodes.Select(n => n.Tmdb).ToList();
+        if (pack.Finale?.Tmdb is int finaleTmdb)
+        {
+            tmdbIds.Add(finaleTmdb);
+        }
+
+        var owned = FindOwned(user, tmdbIds);
+        Guid? finaleItemId = pack.Finale is { Tmdb: int ft } f && owned.TryGetValue((f.Type, ft), out var finaleItem) ? finaleItem.Id : null;
 
         // One batch read of watch data for every matched movie.
         var movies = owned.Values.Where(i => i is not Series).ToList();
@@ -91,7 +100,7 @@ public sealed class PathStateService
             states,
             progress,
             next is int i ? states[i].Key : null,
-            pack.Finale)
+            pack.Finale is null ? null : new FinaleState(pack.Finale) { ItemId = finaleItemId })
         {
             FinaleIntroduces = pack.Finale?.Introduces is { Count: > 0 } fi ? ResolveCharacters(fi) : null,
         };
@@ -115,7 +124,7 @@ public sealed class PathStateService
 
         var nodesByKey = pack.Nodes.ToDictionary(n => n.Key, StringComparer.Ordinal);
         var routeNodes = route.Keys.Select(k => nodesByKey[k]).ToList();
-        var owned = FindOwned(user, routeNodes);
+        var owned = FindOwned(user, routeNodes.Select(n => n.Tmdb));
 
         var ids = new List<Guid>();
         foreach (var node in routeNodes)
@@ -153,9 +162,9 @@ public sealed class PathStateService
             .Where(e => node.Seasons is null || (e.ParentIndexNumber is int s && node.Seasons.Contains(s)))
             .ToList();
 
-    private Dictionary<(NodeType Type, int Tmdb), BaseItem> FindOwned(User user, IReadOnlyList<PathNode> nodes)
+    private Dictionary<(NodeType Type, int Tmdb), BaseItem> FindOwned(User user, IEnumerable<int> tmdbIds)
     {
-        var ids = nodes.Select(n => n.Tmdb.ToString(System.Globalization.CultureInfo.InvariantCulture)).Distinct().ToArray();
+        var ids = tmdbIds.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)).Distinct().ToArray();
         var items = _libraryManager.GetItemList(new InternalItemsQuery(user)
         {
             IncludeItemTypes = [BaseItemKind.Movie, BaseItemKind.Series],

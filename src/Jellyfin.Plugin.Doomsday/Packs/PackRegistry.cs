@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace Jellyfin.Plugin.Doomsday.Packs;
@@ -43,6 +45,11 @@ public sealed class PackRegistry
             .Select(c => c.Actor)
             .FirstOrDefault(a => Paths.Actors.Slug(a) == slug);
 
+    /// <summary>Whether any pack lists this actor (keeps the library image endpoint bounded).</summary>
+    /// <param name="name">Actor name, e.g. a library person's name; compared by slug.</param>
+    /// <returns>True if a pack character is played by them.</returns>
+    public bool HasActor(string name) => FindActor(Paths.Actors.Slug(name)) is not null;
+
     /// <summary>Whether any pack lists this title (keeps the artwork endpoint from being an open proxy).</summary>
     /// <param name="type">Movie or TV.</param>
     /// <param name="tmdb">TMDB id.</param>
@@ -56,6 +63,20 @@ public sealed class PackRegistry
     public bool HasTmdbImage(string file) =>
         _packs.Values.Any(p => p.Finale?.Backdrop == file
             || p.Nodes.SelectMany(n => n.Introduces ?? []).Concat(p.Finale?.Introduces ?? []).Any(c => c.Image == file));
+
+    /// <summary>
+    /// A fingerprint of a pack's titles: SHA-256, as lowercase hex, of its node keys in pack order
+    /// joined with "\n" (UTF-8). It changes when a node is added, removed, re-keyed or moved, so a
+    /// client built for one version of a pack can tell that the server's differs.
+    /// </summary>
+    /// <param name="pack">The pack.</param>
+    /// <returns>64 hex digits.</returns>
+    public static string NodeKeysHash(PathPack pack)
+    {
+        ArgumentNullException.ThrowIfNull(pack);
+        var keys = string.Join('\n', pack.Nodes.Select(n => n.Key));
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(keys)));
+    }
 
     /// <summary>Parses and validates one pack.</summary>
     /// <param name="json">Pack JSON.</param>

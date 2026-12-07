@@ -14,6 +14,9 @@
     <!-- The plugin excludes these at runtime (the server provides them); tests need them. -->
     <PackageReference Include="Jellyfin.Controller" Version="12.4.0" />
     <PackageReference Include="Jellyfin.Model" Version="12.4.0" />
+    <!-- Likewise SkiaSharp (the server's version), plus its native library for Linux CI. -->
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
   </ItemGroup>
 
   <ItemGroup>

@@ -16,6 +16,11 @@
     <!-- Provided by the server at runtime; never copied into the release zip. -->
     <PackageReference Include="Jellyfin.Controller" Version="12.4.0" ExcludeAssets="runtime" />
     <PackageReference Include="Jellyfin.Model" Version="12.4.0" ExcludeAssets="runtime" />
+    <!-- Greyscale artwork. The server ships SkiaSharp (and its native library) for its own image
+         encoder, so this must match the server's version: Jellyfin 12.4.0 pins 3.119.4 in
+         Directory.Packages.props at the commit its NuGet packages name. Nothing is copied into the
+         plugin folder, native libraries included. -->
+    <PackageReference Include="SkiaSharp" Version="3.119.4" ExcludeAssets="runtime;native" />
   </ItemGroup>
 
   <ItemGroup>

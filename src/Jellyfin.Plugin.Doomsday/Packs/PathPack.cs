@@ -57,7 +57,7 @@ public sealed record PathRoute
 }
 
 /// <summary>The upcoming title a path builds toward.</summary>
-public sealed record PackFinale
+public record PackFinale
 {
     public required string Title { get; init; }
 

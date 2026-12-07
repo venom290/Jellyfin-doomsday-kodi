@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Jellyfin.Plugin.Doomsday.Packs;
 
 namespace Jellyfin.Plugin.Doomsday.Paths;
@@ -15,10 +16,27 @@ public sealed record PathState(
     IReadOnlyList<NodeState> Nodes,
     PathProgress Progress,
     string? NextUpKey,
-    PackFinale? Finale)
+    FinaleState? Finale)
 {
     /// <summary>Gets the characters the finale introduces, with portraits.</summary>
     public IReadOnlyList<CharacterState>? FinaleIntroduces { get; init; }
+}
+
+/// <summary>The pack's finale as one user sees it: every field of <see cref="PackFinale"/>, plus the
+/// library item once the title is in the user's library.</summary>
+public sealed record FinaleState : PackFinale
+{
+    /// <summary>Initializes a new instance of the <see cref="FinaleState"/> class.</summary>
+    /// <param name="finale">The pack's finale.</param>
+    [SetsRequiredMembers]
+    public FinaleState(PackFinale finale)
+        : base(finale)
+    {
+    }
+
+    /// <summary>Gets the finale's library item (matched by TMDB id, like the nodes), so clients can
+    /// play it; null while it isn't in the user's library.</summary>
+    public Guid? ItemId { get; init; }
 }
 
 /// <summary>Counts for the progress bar.</summary>
