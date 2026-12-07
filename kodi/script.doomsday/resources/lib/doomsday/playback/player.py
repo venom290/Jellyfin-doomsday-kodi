@@ -265,25 +265,26 @@ class Playback:
         return True
 
     def _play_item(self, item_id: str, label: str, resume: bool, data: Optional[Dict[str, Any]]) -> bool:
-        db = util.translate("special://database/jellyfin.db")
-        found = jf4k.lookup(db, item_id)
-        target = jf4k.player_item(found[0], found[1]) if found else None
         player = self._player
         if player is None:
             return False
+        jf4k_installed = util.has_addon(jf4k.JF4K_ID)
+        found = jf4k.lookup(util.translate("special://database/jellyfin.db"), item_id)
+        target = jf4k.player_item(found[0], found[1]) if found else None
         if target:
             self.tracker.arm(player.isPlaying())
             try:
                 util.jsonrpc("Player.Open", {"item": target, "options": {"resume": bool(resume)}})
-            except Exception as e:  # JSON-RPC error: Kodi refused to open it
+                util.log("playing {} from the Kodi library ({} {})".format(label, found[0], found[1]))
+                return True
+            except Exception as e:  # JSON-RPC error: Kodi doesn't have that library id (stale map?)
                 self.tracker.disarm()
                 util.log("Player.Open {} failed: {}".format(target, e), xbmc.LOGERROR)
-                xbmcgui.Dialog().ok("Doomsday", "Kodi couldn't play {}.[CR]Check that Jellyfin for Kodi has finished "
-                                                "syncing your library.".format(label))
-                return False
-            util.log("playing {} from the Kodi library ({} {})".format(label, found[0], found[1]))
-            return True
-        if util.has_addon(jf4k.JF4K_ID):
+                if not jf4k_installed:
+                    xbmcgui.Dialog().ok("Doomsday", "Kodi couldn't play {}.[CR]Check that Jellyfin for Kodi has "
+                                                    "finished syncing your library.".format(label))
+                    return False
+        if jf4k_installed:
             url = jf4k.plugin_url(item_id)
             start = self._resume_point(item_id, data) if resume else 0.0
             if start is not None:
@@ -291,7 +292,7 @@ class Playback:
                 url += "&timestamp={}".format(int(start))
             self.tracker.arm(player.isPlaying())
             player.play(url)
-            util.log("playing {} through Jellyfin for Kodi (not in the Kodi library): {}".format(label, url))
+            util.log("playing {} through Jellyfin for Kodi's play route: {}".format(label, url))
             return True
         util.log("cannot play {}: not in the Kodi library and Jellyfin for Kodi is not installed".format(label))
         xbmcgui.Dialog().ok("Doomsday", "{} isn't in Kodi's library, and Jellyfin for Kodi isn't installed.[CR]"

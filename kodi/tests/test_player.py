@@ -230,6 +230,23 @@ def test_player_open_error(app, route, jdb, monkeypatch):
     assert not pb.play(movie)
     script.done()
     assert not pb.tracker.armed
+    assert len(opens()) == 1 and xbmc.played == []
+
+
+def test_stale_library_id_falls_back_to_jellyfin_for_kodi(app, route, jdb, monkeypatch):
+    xbmc.cond_visibility[JF4K] = True
+    movie = first(route, type="movie", status="owned")
+    jdb(movie.item_id, "movie", 107)
+
+    def refuse(req):
+        raise RuntimeError("Invalid params")
+
+    monkeypatch.setattr(xbmc, "rpc_handler", refuse)
+    pb = Playback(app, lambda: None)
+    assert pb.play(movie, resume=False)
+    assert len(opens()) == 1
+    assert xbmc.played == [jf4k.plugin_url(movie.item_id) + "&timestamp=0"]
+    assert pb.tracker.armed
 
 
 def test_choose_episode(app, route, jdb, monkeypatch):

@@ -101,7 +101,7 @@ class HomeWindow(xbmcgui.WindowXML):
         self._progress = {}                     # type: Dict[int, int]
         self._faces = {}                        # type: Dict[int, List[bind.Face]]
         self._focus_idx = 0
-        self._last_focus = 0
+        self._user_focus = 0                    # focus the user (or we) chose; Kodi's init-time focus doesn't count
         self._inited = False
         self._pl_busy = False
         self._pl_result = None
@@ -237,8 +237,11 @@ class HomeWindow(xbmcgui.WindowXML):
                 except (RuntimeError, TypeError):
                     self._faces[c] = f
             self._apply_faces(faces)
-        if self._last_focus and self._focused() != self._last_focus:
-            detail.focus_control(self, self._last_focus, tries=3)
+        # Kodi re-applies the skin's default control on re-init; put the focus
+        # back where the user left it.
+        target = self._user_focus
+        if target and self._focused() != target and self._focus_survives(target):
+            self._focus(target, tries=5)
 
     # -- focus and virtualization ------------------------------------------------------
 
@@ -258,14 +261,20 @@ class HomeWindow(xbmcgui.WindowXML):
         elif not p.get(ids.HERO_EMPTY):
             target = ids.BTN_DETAILS
         else:
-            target = ids.TAB_BASE
-        if not detail.focus_control(self, target) and target != ids.TAB_BASE:
-            detail.focus_control(self, ids.TAB_BASE)
+            target = ids.TAB_BASE  # CONTRACT.md: the first tab
+        if not self._focus(target) and target != ids.TAB_BASE:
+            self._focus(ids.TAB_BASE)
+
+    def _focus(self, control_id: int, tries: int = 10) -> bool:
+        ok = detail.focus_control(self, control_id, tries)
+        if ok:
+            self._user_focus = control_id
+            self._follow_focus(control_id)
+        return ok
 
     def _follow_focus(self, control_id: int) -> None:
         if not control_id:
             return
-        self._last_focus = control_id
         idx = bind.focus_index(control_id, self.ctx.layout)
         with self._lock:
             if idx == self._focus_idx:
@@ -281,6 +290,8 @@ class HomeWindow(xbmcgui.WindowXML):
 
     def onAction(self, action) -> None:
         aid = action.getId()
+        if aid in MOVE_ACTIONS:
+            self._user_focus = self._focused() or self._user_focus
         if aid in BACK_ACTIONS:
             self._close((CLOSED,))
         elif aid == xbmcgui.ACTION_CONTEXT_MENU:
@@ -294,6 +305,7 @@ class HomeWindow(xbmcgui.WindowXML):
 
     def onClick(self, control_id: int) -> None:
         cid = control_id
+        self._user_focus = cid
         if cid == ids.BTN_PLAY:
             nu = logic.next_up(self.state)
             if nu and nu.item_id:
@@ -317,7 +329,7 @@ class HomeWindow(xbmcgui.WindowXML):
             if c >= 0 and cid == ids.chapter_button(c):
                 chapters = self.ctx.layout.get("chapters") or []
                 if c < len(chapters):
-                    detail.focus_control(self, ids.stop_button(int(chapters[c]["offset"])), tries=3)
+                    self._focus(ids.stop_button(int(chapters[c]["offset"])), tries=3)
                 return
             node = self._node_for_control(cid)
             if node:
@@ -369,7 +381,7 @@ class HomeWindow(xbmcgui.WindowXML):
         if n < 0:
             util.notify("That title isn’t on this map yet. Check for a new build.")
             return
-        detail.focus_control(self, ids.stop_button(n))
+        self._focus(ids.stop_button(n))
 
     def _switch_route(self, i: int) -> None:
         tabs = self.ctx.tabs
@@ -427,7 +439,21 @@ class HomeWindow(xbmcgui.WindowXML):
                 return False
             self.state = state
             self._apply_model(self._model(state))
-            return True
+        if not self._focus_survives(self._focused() or self._user_focus):
+            self._default_focus()
+        return True
+
+    def _focus_survives(self, cid: int) -> bool:
+        """False when a refresh hid the focused control (the hero buttons
+        depend on our properties; everything else stays)."""
+        p = self._full
+        if cid == ids.BTN_PLAY:
+            return bool(p.get(ids.HERO_PLAY))
+        if cid == ids.BTN_DETAILS:
+            return not p.get(ids.HERO_EMPTY)
+        if cid == ids.BTN_ONMAP:
+            return p.get(ids.HERO_TAG) in ("upnext", "continue")
+        return bool(cid)
 
     def on_playback_stopped(self) -> None:
         """Playback we started has ended (called on Kodi's player thread)."""

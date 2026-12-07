@@ -158,8 +158,7 @@ class App:
             else:
                 intro = ("Doomsday lays out the road to the finale from your own Jellyfin library. Sign in to "
                          "your Jellyfin server with Quick Connect or your user name and password.")
-            ok = dlg.yesno(signin.HEADING, intro, nolabel="Close", yeslabel="Sign in")
-            return SIGN_IN if ok else CLOSE
+            return SIGN_IN if signin.ask(signin.HEADING, intro, nolabel="Close", yeslabel="Sign in") else CLOSE
 
         first = {}
         for a in attempts:
@@ -170,8 +169,7 @@ class App:
             msg = ("Jellyfin at {} answered, but the Doomsday plugin isn't installed there.[CR]"
                    "On the server, open Dashboard > Plugins, install Doomsday from the Catalog (add the Doomsday "
                    "repository under Repositories first), then restart Jellyfin.").format(_where(a.session))
-            r = dlg.yesnocustom("Doomsday plugin not found", msg, "Connection check", nolabel="Close",
-                                yeslabel="Try again")
+            r = signin.ask3("Doomsday plugin not found", msg, "Connection check", nolabel="Close", yeslabel="Try again")
             return {1: RETRY, 2: CHECK}.get(r, CLOSE)
 
         if UNREACHABLE in first or FAILED in first:
@@ -190,11 +188,11 @@ class App:
             msg = ("Jellyfin at {} didn't accept Jellyfin for Kodi's sign-in. It may have been signed out on the "
                    "server.[CR]Sign in again in Jellyfin for Kodi, or sign in to Doomsday on its own."
                    ).format(_where(borrowed[0].session))
-            r = dlg.yesnocustom("Sign-in not accepted", msg, "Try again", nolabel="Close", yeslabel="Sign in")
+            r = signin.ask3("Sign-in not accepted", msg, "Try again", nolabel="Close", yeslabel="Sign in")
             return {1: SIGN_IN, 2: RETRY}.get(r, CLOSE)
         msg = ("Your Doomsday sign-in for {} has expired or was signed out on the server. Sign in again."
                ).format(_where(a.session))
-        return SIGN_IN if dlg.yesno("Sign-in expired", msg, nolabel="Close", yeslabel="Sign in") else CLOSE
+        return SIGN_IN if signin.ask("Sign-in expired", msg, nolabel="Close", yeslabel="Sign in") else CLOSE
 
     # -- sign out ------------------------------------------------------------------
 

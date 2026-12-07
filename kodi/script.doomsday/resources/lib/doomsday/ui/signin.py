@@ -222,6 +222,28 @@ def busy() -> Iterator[None]:
         xbmc.executebuiltin("Dialog.Close(busydialognocancel)")
 
 
+def ask(heading: str, message: str, nolabel: str, yeslabel: str, focus_yes: bool = True) -> bool:
+    """Yes/no with the primary (yes) button focused, so OK on the remote goes on."""
+    dlg = xbmcgui.Dialog()
+    if focus_yes:
+        try:
+            return dlg.yesno(heading, message, nolabel=nolabel, yeslabel=yeslabel,
+                             defaultbutton=xbmcgui.DLG_YESNO_YES_BTN)
+        except TypeError:  # Kodi 19 has no defaultbutton
+            pass
+    return dlg.yesno(heading, message, nolabel=nolabel, yeslabel=yeslabel)
+
+
+def ask3(heading: str, message: str, customlabel: str, nolabel: str, yeslabel: str) -> int:
+    """yesnocustom (-1 back, 0 no, 1 yes, 2 custom) with yes focused."""
+    dlg = xbmcgui.Dialog()
+    try:
+        return dlg.yesnocustom(heading, message, customlabel, nolabel=nolabel, yeslabel=yeslabel,
+                               defaultbutton=xbmcgui.DLG_YESNO_YES_BTN)
+    except TypeError:
+        return dlg.yesnocustom(heading, message, customlabel, nolabel=nolabel, yeslabel=yeslabel)
+
+
 def problem(e: HttpError, where: str) -> str:
     """A sentence for a failed call. Never contains a token (HttpError doesn't)."""
     if e.status == 0:
@@ -236,7 +258,7 @@ def sign_in(intro: str = "") -> Optional[sess.Session]:
     """Interactive sign-in. Returns the new own session (already saved), or
     None if the user backed out. `intro` is shown first, with Sign in / Close."""
     dlg = xbmcgui.Dialog()
-    if intro and not dlg.yesno(HEADING, intro, nolabel="Close", yeslabel="Sign in"):
+    if intro and not ask(HEADING, intro, nolabel="Close", yeslabel="Sign in"):
         return None
     address = prefill_address()
     while True:
@@ -250,7 +272,7 @@ def sign_in(intro: str = "") -> Optional[sess.Session]:
                 client, info = find_server(address)
         except HttpError as e:
             where = (address_candidates(address) or [address])[0]
-            if dlg.yesno(HEADING, problem(e, where), nolabel="Close", yeslabel="Change address"):
+            if ask(HEADING, problem(e, where), nolabel="Close", yeslabel="Change address"):
                 continue
             return None
         v = version_tuple(info.get("Version"))
@@ -258,7 +280,7 @@ def sign_in(intro: str = "") -> Optional[sess.Session]:
             msg = ("{} runs Jellyfin {}. Doomsday's server plugin needs Jellyfin {}.{} or newer, so the map "
                    "may not work there.").format(info.get("ServerName") or display_address(client.base_url),
                                                  info.get("Version"), *MIN_VERSION)
-            if not dlg.yesno(HEADING, msg, nolabel="Change address", yeslabel="Continue"):
+            if not ask(HEADING, msg, nolabel="Change address", yeslabel="Continue", focus_yes=False):
                 continue
         session = _choose_method(client, info)
         if session is None:
@@ -293,7 +315,7 @@ def _choose_method(client: JellyfinClient, info: Dict[str, Any]) -> Optional[ses
 
 def _qc_text(code: str, left_s: float) -> str:
     mins = max(1, int(left_s // 60 + (1 if left_s % 60 else 0)))
-    return "{}[CR][B]{}[/B][CR]Waiting for approval… (the code works for {} more minute{})".format(
+    return "{}[CR][B][COLOR FF5CE39A]{}[/COLOR][/B][CR]Waiting for approval… (the code works for {} more minute{})".format(
         QC_HOWTO, code, mins, "" if mins == 1 else "s")
 
 
@@ -381,8 +403,8 @@ def _password(client: JellyfinClient, info: Dict[str, Any]) -> Optional[sess.Ses
         if has_password:
             password = dlg.input("Password for {}".format(username), type=xbmcgui.INPUT_ALPHANUM,
                                  option=xbmcgui.ALPHANUM_HIDE_INPUT)
-            if not password and not dlg.yesno(HEADING, "Sign in as {} without a password?".format(username),
-                                              nolabel="Back", yeslabel="Sign in"):
+            if not password and not ask(HEADING, "Sign in as {} without a password?".format(username),
+                                        nolabel="Back", yeslabel="Sign in", focus_yes=False):
                 return None
         try:
             with busy():
@@ -390,8 +412,8 @@ def _password(client: JellyfinClient, info: Dict[str, Any]) -> Optional[sess.Ses
             return session_from_auth(client.base_url, auth, info)
         except HttpError as e:
             if e.unauthorized:
-                if dlg.yesno(HEADING, "Jellyfin didn't accept that user name and password.",
-                             nolabel="Back", yeslabel="Try again"):
+                if ask(HEADING, "Jellyfin didn't accept that user name and password.",
+                       nolabel="Back", yeslabel="Try again"):
                     has_password = True
                     continue
                 return None

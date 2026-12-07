@@ -132,8 +132,12 @@ class Home(xbmcgui.WindowXML):
 class Detail(xbmcgui.WindowXMLDialog):
     sample = None
 
-    def onInit(self):
+    def prepare(self):
+        # Properties before doModal(), so the default focus (D_BUTTONS) sees the right buttons.
         self.filler = Filler(self, None, self.sample)
+        self.filler.apply()
+
+    def onInit(self):
         self.filler.apply(first=True)
 
     def onClick(self, cid):
@@ -153,6 +157,7 @@ def show_detail(sample, n):
         return
     w = Detail("script-doomsday-detail.xml", DD_PATH, "Default", "1080i")
     w.sample = d
+    w.prepare()
     w.doModal()
     del w
 
