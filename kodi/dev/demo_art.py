@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Fetch temporary artwork for example screenshots. Never committed, never shipped.
+"""Fetch temporary artwork for example screenshots. The artwork itself is never
+committed or shipped; only the screenshots made with it are (docs/kodi/screenshots).
 
     python3 kodi/dev/demo_art.py                 # into ~/.cache/doomsday-demo-art
     python3 kodi/tools/fake_server.py --demo-art ~/.cache/doomsday-demo-art
@@ -9,7 +10,8 @@ screenshots look like a real library. Sources, none of which needs an API key:
 
   film posters     the lead image of the film's English Wikipedia article
                    (non-free posters, shown there under fair use)
-  series posters   TVmaze, and its background image as the series backdrop
+  series posters   TVmaze (the season's own poster for a one-season title such as
+                   'Loki (Season 1)'), and its background image as the series backdrop
   film backdrops   the poster, cropped to 16:9 (neither source has stills)
   character faces  the actor's photo on TVmaze
   the finale       the two TMDB image files the pack names (image.tmdb.org needs no key)
@@ -141,6 +143,15 @@ def tvmaze_show(title: str):
     return show if show and norm(show.get("name")) == norm(base_title(title)) else None
 
 
+def tvmaze_poster(show, season=None) -> str:
+    """The season's poster for 'Loki (Season 1)', else the show's (TVmaze's show image is its latest season)."""
+    if season is not None:
+        for s in get("{}/shows/{}/seasons".format(TVMAZE, show["id"])) or []:
+            if s.get("number") == season and (s.get("image") or {}).get("original"):
+                return s["image"]["original"]
+    return (show.get("image") or {}).get("original") or ""
+
+
 def tvmaze_background(show):
     imgs = get("{}/shows/{}/images".format(TVMAZE, show["id"])) or []
     bg = [i for i in imgs if i.get("type") == "background" and (i.get("resolutions") or {}).get("original")]
@@ -249,10 +260,21 @@ def main() -> int:
                                     "url": "https://en.wikipedia.org/wiki/Special:Search?" + urllib.parse.urlencode(
                                         {"search": "{} {}".format(base_title(title), n.get("year", ""))})}
         show = tvmaze_show(title) if n["type"] == "tv" else None
+        seasons = n.get("seasons") or []
+        season = seasons[0] if len(seasons) == 1 else None
+        show_poster = tvmaze_poster(show, season) if show else ""
+        if show_poster and os.path.exists(poster):
+            with Image.open(poster) as im:
+                wide = im.width > im.height
+            had = index["poster"].get(key) or {}
+            if wide or (had.get("source") == "TVmaze" and had.get("image") != show_poster):
+                # Wikipedia's lead image for many series is a wide title card, and an earlier run
+                # may have used the show's poster for a season that has its own
+                os.remove(poster)
         if not os.path.exists(poster):
-            if show and (show.get("image") or {}).get("original"):
-                save_jpeg(get(show["image"]["original"], raw=True), poster)
-                index["poster"][key] = {"title": title, "source": "TVmaze", "url": show["url"]}
+            if show_poster:
+                save_jpeg(get(show_poster, raw=True), poster)
+                index["poster"][key] = {"title": title, "source": "TVmaze", "url": show["url"], "image": show_poster}
             elif n["type"] == "movie" and wiki_ok:
                 try:
                     d = wiki_film(n)

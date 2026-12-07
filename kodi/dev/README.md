@@ -75,3 +75,31 @@ KODI_INST=2 python3 kodi/dev/script.ddpreview/navtest.py release       # hero ->
   control with the row plan in `gen_skin.Home.plan_rows`.
 - Kodi caches textures between window opens. After rebuilding `media/`, restart
   Kodi (`start.sh`). XML changes only need the window to be reopened.
+
+## Example screenshots
+
+The README's screenshots (`docs/kodi/screenshots/`) come from Kodi 21 with the
+Altus skin, against the stand-in server with temporary artwork. The artwork is
+fetched into `~/.cache/doomsday-demo-art`, outside the add-ons, and is never
+committed or shipped; only the pictures are.
+
+```bash
+python3 kodi/dev/demo_art.py                       # Wikipedia, TVmaze and TMDB images, no API key
+python3 kodi/tools/fake_server.py --port 8096 --watched 25 --demo-art ~/.cache/doomsday-demo-art &
+KODI_INST=7 kodi/dev/start21.sh                    # Altus; open the map with builtin.sh as above
+KODI_INST=7 kodi/dev/shot.sh /tmp/raw.png          # 1920x1080; the README uses 1280x720 JPEGs
+python3 kodi/dev/demo_art.py --credits docs/kodi/screenshots/CREDITS.md
+```
+
+- `--watched 25` makes *Loki (Season 1)* the title in progress, so the hero
+  gets a sharp TVmaze backdrop (film backdrops are crops of small posters).
+- Kodi keeps images in its texture cache. After changing the artwork, stop
+  Kodi, then delete `userdata/Thumbnails/*` and `Database/Textures13.db`.
+- GIFs: record the display while sending keys with `rpc.sh`, then make a
+  palette and scale to 960 px wide at 12 fps:
+
+  ```bash
+  ffmpeg -f x11grab -video_size 1920x1080 -framerate 24 -draw_mouse 0 -i :106 -t 20 \
+    -c:v libx264 -preset ultrafast -crf 10 -pix_fmt yuv444p tour.mkv
+  ffmpeg -i tour.mkv -vf "fps=12,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=192:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" tour.gif
+  ```
