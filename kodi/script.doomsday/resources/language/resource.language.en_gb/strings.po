@@ -1,0 +1,11 @@
+# Kodi Media Center language file
+# Addon Name: Doomsday
+# Addon id: script.doomsday
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en_GB\n"
+
+msgctxt "#32000"
+msgid "Doomsday"
+msgstr ""

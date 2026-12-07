@@ -1,0 +1,8 @@
+dist/
+script.doomsday/resources/skins/Default/media/
+script.doomsday/resources/layout/
+script.doomsday/resources/skins/Default/1080i/script-doomsday-home-*.xml
+script.doomsday/icon.png
+script.doomsday/fanart.jpg
+__pycache__/
+*.pyc
