@@ -118,6 +118,11 @@ def test_player_reports_video_stops_only():
     music.onAVStarted()
     music.onPlayBackEnded()
     assert stops == [1]
+    failed = svc._Player(lambda: stops.append(3))   # a stream that fails partway
+    failed.playing = True
+    failed.onAVStarted()
+    failed.onPlayBackError()
+    assert stops == [1, 3]
 
 
 def test_library_updates_are_debounced():

@@ -7,8 +7,11 @@ Writes kodi/dist/repo/, ready to serve as static files from any web host:
 
   index.html                              browsable from Kodi's File manager (Add source)
   repository.doomsday-<v>.zip             install once with "Install from zip file"
-  script.doomsday-<v>.zip                 the add-on itself (also installable directly)
+  script.doomsday-<v>.zip                 the add-on itself
   plugin.video.doomsday-<v>.zip           Doomsday Lists, the widget lists (a dependency of script.doomsday)
+
+Install through the repository: it brings Doomsday Lists along. Without it,
+"Install from zip file" needs the Doomsday Lists zip first, then the add-on's.
   addons.xml, addons.xml.md5              what the repository add-on reads for updates
   <addon id>/<addon id>-<version>.zip     where Kodi downloads installs and updates
   <addon id>/icon.png, fanart.jpg         artwork for Kodi's add-on browser
@@ -208,7 +211,8 @@ def build(base_url: str, version: str, skip_assets: bool) -> str:
     with open(os.path.join(DIST, "addons.xml.md5"), "w") as f:
         f.write(hashlib.md5(addons.encode("utf-8")).hexdigest())
 
-    # Top-level copies so "Install from zip file" finds both zips in one place.
+    # Top-level copies so "Install from zip file" finds the zips in one place
+    # (without the repository: Doomsday Lists first, then script.doomsday).
     top_repo = os.path.basename(repo_zip)
     top_addon = os.path.basename(addon_zip)
     top_lists = os.path.basename(lists_zip)

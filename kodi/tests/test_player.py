@@ -413,11 +413,15 @@ def playlist_calls():
 
 
 class Tag:
-    def __init__(self, dbid):
+    def __init__(self, dbid, media_type="movie"):
         self.dbid = dbid
+        self.media_type = media_type
 
     def getDbId(self):
         return self.dbid
+
+    def getMediaType(self):
+        return self.media_type
 
 
 def route_after(route, key, **kw):
@@ -481,10 +485,45 @@ def test_play_route_seek_only_for_the_first_item(app, route, jdb, monkeypatch):
     kp.playing = True
     kp.onAVStarted()
     assert seeks == []
+    # Movie and episode ids overlap: episode 301 is not movie 301.
+    pb.play_route(route.nodes, nu.key, skip_watched=True)
+    monkeypatch.setattr(kp, "getVideoInfoTag", lambda: Tag(301, "episode"), raising=False)
+    kp.onAVStarted()
+    assert seeks == []
     # No resume point: no seek pending.
     monkeypatch.setattr(xbmc, "rpc_handler", KodiRpc(movies=[301]))
     pb.play_route(route.nodes, nu.key, skip_watched=True)
     assert pb._seek is None
+
+
+def test_play_route_unknown_resume_point_adds_no_timestamp(app, route, jdb, monkeypatch):
+    """The server didn't say where to resume: leave it to Jellyfin for Kodi (no &timestamp=0)."""
+    xbmc.cond_visibility[JF4K] = True
+    nu = route.node(route.next_up_key)
+    monkeypatch.setattr(xbmc, "rpc_handler", KodiRpc())
+    pb = Playback(app, lambda: None)
+    monkeypatch.setattr(pb, "_resume_point", lambda *a: None)
+    assert pb.play_route(route.nodes, nu.key, skip_watched=True).started
+    adds = [p["item"] for m, p in playlist_calls() if m == "Playlist.Add"]
+    assert adds[0] == {"file": jf4k.plugin_url(nu.item_id)}
+
+
+@pytest.mark.parametrize("refused", ["Playlist.Clear", "Player.Open"])
+def test_play_route_kodi_refusing_the_playlist_is_not_a_sync_problem(app, route, jdb, monkeypatch, refused):
+    nu = route.node(route.next_up_key)
+    jdb(nu.item_id, "movie", 301)
+    rpc = KodiRpc(movies=[301], resume={301: 40})
+
+    def handler(req):
+        if req["method"] == refused:
+            raise RuntimeError("busy")
+        return rpc(req)
+
+    monkeypatch.setattr(xbmc, "rpc_handler", handler)
+    pb = Playback(app, lambda: None)
+    assert pb.play_route(route.nodes, nu.key, skip_watched=True) is None   # reported already
+    assert "playlist" in xbmcgui.notifications[-1][1] and "sync" not in xbmcgui.notifications[-1][1]
+    assert pb._seek is None and not pb.tracker.armed
 
 
 def test_play_route_through_jellyfin_for_kodi(app, route, jdb, monkeypatch):

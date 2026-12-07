@@ -300,7 +300,7 @@ class Playback:
         self._timers: List[threading.Timer] = []
         self._lock = threading.Lock()
         self._player: Optional[_Player] = _Player(self)
-        self._seek: Optional[Tuple[float, int, float]] = None   # (until, kodi id, seconds) for the queue's first item
+        self._seek: Optional[Tuple[float, str, int, float]] = None   # (until, media type, kodi id, seconds): the queue's first item
 
     # -- public ----------------------------------------------------------------
 
@@ -420,7 +420,8 @@ class Playback:
             util.jsonrpc("Playlist.Clear", {"playlistid": VIDEO_PLAYLIST})
         except Exception as e:  # noqa: BLE001 - JSON-RPC error
             util.log("Playlist.Clear failed: {}".format(e), xbmc.LOGERROR)
-            return RouteResult([], len(q.entries) + len(q.skipped), False)
+            self._playlist_problem()
+            return None
         started: List[rq.Entry] = []
         first_item: Optional[Dict[str, Any]] = None
         failed = 0
@@ -432,8 +433,10 @@ class Playback:
                 if "file" in candidate and first_item is None:
                     # The first item resumes: a plugin item through Jellyfin for
                     # Kodi's timestamp (a library item seeks once it plays, below).
-                    start = self._resume_point(entry.item_id, entry.episode) or 0.0
-                    candidate = dict(candidate, file=candidate["file"] + "&timestamp={}".format(int(start)))
+                    # Unknown (the server didn't answer): no timestamp, as _play_item does.
+                    start = self._resume_point(entry.item_id, entry.episode)
+                    if start is not None:
+                        candidate = dict(candidate, file=candidate["file"] + "&timestamp={}".format(int(start)))
                 try:
                     util.jsonrpc("Playlist.Add", {"playlistid": VIDEO_PLAYLIST, "item": candidate})
                 except Exception as e:  # noqa: BLE001 - Kodi doesn't know that library id (stale map)
@@ -457,7 +460,7 @@ class Playback:
             kodi_id = int(first_item.get("movieid") or first_item.get("episodeid"))
             pos = self._library_resume(kind, kodi_id)
             if pos > 0:
-                self._seek = (time.monotonic() + ARM_S, kodi_id, pos)
+                self._seek = (time.monotonic() + ARM_S, kind, kodi_id, pos)
         self.tracker.arm(player.isPlaying())
         try:
             util.jsonrpc("Player.Open", {"item": {"playlistid": VIDEO_PLAYLIST, "position": 0}})
@@ -465,8 +468,15 @@ class Playback:
             self.tracker.disarm()
             self._seek = None
             util.log("Player.Open playlist failed: {}".format(e), xbmc.LOGERROR)
-            return RouteResult([], result.skipped + len(started), False)
+            self._playlist_problem()
+            return None
         return result
+
+    @staticmethod
+    def _playlist_problem() -> None:
+        """Kodi itself refused the playlist (not a sync problem): say so."""
+        util.notify("Kodi couldn't start the route's playlist. Try again in a moment.",
+                    icon=xbmcgui.NOTIFICATION_ERROR)
 
     def open_in_library(self, node: NodeState) -> bool:
         """Kodi's own info dialog for the title Jellyfin for Kodi synced: the
@@ -596,15 +606,16 @@ class Playback:
         player = self._player
         if pending is None or player is None:
             return
-        until, kodi_id, seconds = pending
+        until, kind, kodi_id, seconds = pending
         if time.monotonic() > until:
             return
         try:
-            playing = player.getVideoInfoTag().getDbId()
+            tag = player.getVideoInfoTag()
+            playing = (tag.getMediaType(), tag.getDbId())   # movie and episode ids overlap
         except (RuntimeError, AttributeError, TypeError):
-            playing = -1
-        if playing != kodi_id:
-            util.log("not resuming: library item {} is playing, not {}".format(playing, kodi_id))
+            playing = ("", -1)
+        if playing != (kind, kodi_id):
+            util.log("not resuming: library {} {} is playing, not {} {}".format(playing[0], playing[1], kind, kodi_id))
             return
         util.log("resuming the first item of the queue at {:.0f} s".format(seconds))
         player.seekTime(seconds)

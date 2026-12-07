@@ -203,7 +203,8 @@ class Cache:
     its fetch started, unless invalidate() was called later. invalidate(hold)
     also keeps entries fetched in the next `hold` seconds stale (the server may
     not have caught up yet). read(since=t) also accepts an entry written at or
-    after t: a fetch that finished after a widget asked is as new as its own."""
+    after t: a fetch that finished after a widget asked is as new as its own,
+    unless that fetch started before the last invalidate()."""
 
     MARK = "invalidated"
     FAILURE = "failure"
@@ -216,15 +217,23 @@ class Cache:
     def _path(self, key: str) -> str:
         return os.path.join(self.folder, re.sub(r"[^\w.-]", "_", key) + ".json")
 
-    def invalidated_at(self) -> float:
+    def _mark(self) -> Tuple[float, float]:
+        """(until, at): entries fetched before `until` are stale; invalidate() ran at `at`."""
         try:
             with open(os.path.join(self.folder, self.MARK), "r") as f:
-                return float(f.read().strip() or 0)
+                parts = [float(x) for x in f.read().split()]
         except (OSError, ValueError):
-            return 0.0
+            return 0.0, 0.0
+        if not parts:
+            return 0.0, 0.0
+        return parts[0], parts[1] if len(parts) > 1 else parts[0]
+
+    def invalidated_at(self) -> float:
+        return self._mark()[0]
 
     def invalidate(self, hold: float = 0.0) -> None:
-        self._write_text(os.path.join(self.folder, self.MARK), repr(self.clock() + max(0.0, hold)))
+        now = self.clock()
+        self._write_text(os.path.join(self.folder, self.MARK), "{!r} {!r}".format(now + max(0.0, hold), now))
 
     def fresh(self, saved: float) -> bool:
         age = self.clock() - saved
@@ -250,7 +259,8 @@ class Cache:
         if raw is None:
             return None
         saved, written, data = raw
-        if fresh_only and not self.fresh(saved) and not (since is not None and written >= since):
+        if fresh_only and not self.fresh(saved) and not (
+                since is not None and written >= since and saved >= self._mark()[1]):
             return None
         return data
 

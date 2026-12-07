@@ -168,6 +168,9 @@ class _Player(xbmc.Player):
     def onPlayBackEnded(self) -> None:
         self._stopped()
 
+    def onPlayBackError(self) -> None:   # the server may have saved a position before the error
+        self._stopped()
+
 
 class _Monitor(xbmc.Monitor):
     def __init__(self, on_library: Callable[[], None]):

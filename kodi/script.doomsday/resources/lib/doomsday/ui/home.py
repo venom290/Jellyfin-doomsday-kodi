@@ -558,6 +558,8 @@ class HomeWindow(xbmcgui.WindowXML):
         except HttpError as e:
             util.log("marking {} failed: {}".format(node.key, e), xbmc.LOGWARNING)
             util.notify(describe_error(e, app.session.borrowed), icon=xbmcgui.NOTIFICATION_ERROR)
+            # Some episodes may have been marked before the connection dropped.
+            self._spawn(lambda: self.refresh(silent=True), "refresh")
             return
         util.log("marked {} {} ({} of {} refused)".format(node.key, "watched" if watched else "unwatched",
                                                           len(failed), len(item_ids)))
@@ -635,9 +637,12 @@ class HomeWindow(xbmcgui.WindowXML):
         try:
             when = "In theaters " + cdown.format_date(fin.release_date)
             days = cdown.days_until(fin.release_date)
-        except ValueError:
-            when, days = "", 0
-        line = "{} {} to go.".format(days, "day" if days == 1 else "days") if days > 0 else "Out now."
+        except (AttributeError, TypeError, ValueError):  # no date yet (or null)
+            when, days = "", None
+        if days is None:
+            line = "Release date not announced yet."
+        else:
+            line = "{} {} to go.".format(days, "day" if days == 1 else "days") if days > 0 else "Out now."
         text = "{}[CR]{}".format(when, line) if when else line
         node = self._finale_node()
         if node is not None and self.ctx.playback is not None:

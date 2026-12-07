@@ -183,6 +183,10 @@ def test_invalidate_and_hold(folder):
     # ...except by a widget that asked before that fetch finished.
     assert c.read("packs", "s", since=clock.t - 0.5) == "z"
     assert c.read("packs", "s", since=clock.t + 0.5) is None
+    # ...but not a fetch that started before the stop, even if it finished later.
+    asked = clock.t
+    c.write("packs", "s", "before the stop", saved=clock.t - 2)
+    assert c.read("packs", "s", since=asked) is None
     clock.t += 3
     c.write("packs", "s", "later")
     assert c.read("packs", "s") == "later"
