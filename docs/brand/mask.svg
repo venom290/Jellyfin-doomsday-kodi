@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Original iron-mask mark for Doomsday: a hood around a riveted faceplate. -->
+  <path fill="currentColor" fill-rule="evenodd" d="
+    M32 2 C17 2 8 13 7 28 L6 47 C10 55 20 61 32 62 C44 61 54 55 58 47 L57 28 C56 13 47 2 32 2 Z
+    M32 10 C22 10 16 17 15.5 27 L15.5 43 C18 50 25 54.5 32 55.5 C39 54.5 46 50 48.5 43 L48.5 27 C48 17 42 10 32 10 Z" />
+  <path fill="currentColor" fill-rule="evenodd" d="
+    M32 13.5 C24.5 13.5 19.5 19 19.5 27 L19.5 41.5 C21.5 47.5 26.5 51 32 52 C37.5 51 42.5 47.5 44.5 41.5 L44.5 27 C44.5 19 39.5 13.5 32 13.5 Z
+    M21.5 25.5 L29.5 27.5 L29.5 30.5 L22 29.5 Z
+    M42.5 25.5 L34.5 27.5 L34.5 30.5 L42 29.5 Z
+    M29 32 L30.2 32 L30.6 40 L29.4 40 Z
+    M35 32 L33.8 32 L33.4 40 L34.6 40 Z
+    M25 42 H39 V44 H25 Z
+    M26.5 46 H37.5 V48 H26.5 Z" />
+</svg>

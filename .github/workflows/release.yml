@@ -1,0 +1,82 @@
+name: release
+
+# Publish a GitHub release tagged like v1.0.0 (or push such a tag) to build the plugin, attach the
+# zip to the release, and add it to the plugin repository manifest on the gh-pages branch.
+on:
+  release:
+    types: [published]
+  push:
+    tags: ["v*.*.*"]
+
+# Publishing a release also pushes its tag; run once per tag.
+concurrency:
+  group: release-${{ github.event.release.tag_name || github.ref_name }}
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+
+      - name: Version from tag
+        run: |
+          tag="${{ github.event.release.tag_name || github.ref_name }}"
+          v="${tag#v}"
+          echo "VERSION=$v.0" >> "$GITHUB_ENV"     # Jellyfin plugin versions have four parts
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Web app
+        working-directory: web
+        run: npm ci && npm run build
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Build and test
+        run: |
+          dotnet build -c Release -p:AssemblyVersion=$VERSION -p:FileVersion=$VERSION
+          dotnet test -c Release --no-build
+
+      - name: Package
+        run: |
+          zip -j "doomsday_$VERSION.zip" src/Jellyfin.Plugin.Doomsday/bin/Release/net10.0/Jellyfin.Plugin.Doomsday.dll
+          unzip -l "doomsday_$VERSION.zip"
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Keep a release written by hand (e.g. a prepared draft); otherwise create one with generated notes.
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "doomsday_$VERSION.zip" --clobber
+          else
+            gh release create "$TAG" "doomsday_$VERSION.zip" --title "$TAG" --generate-notes
+          fi
+
+      - name: Update plugin manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG/doomsday_$VERSION.zip"
+          notes=$(gh release view "$TAG" --json body -q .body | head -c 2000)
+          git fetch origin gh-pages && git worktree add pages origin/gh-pages || { git worktree add --orphan -b gh-pages pages; }
+          python3 scripts/update_manifest.py pages/manifest.json "$VERSION" "$url" "doomsday_$VERSION.zip" "$notes"
+          cd pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manifest.json
+          git diff --cached --quiet && { echo "manifest already up to date"; exit 0; }
+          git commit -m "chore(release): add $VERSION to manifest"
+          git push origin HEAD:gh-pages

@@ -1,0 +1,49 @@
+<!doctype html>
+<!-- Source for docs/media/plugin-card.png (the Jellyfin catalog image). Render at 1280x720. -->
+<meta charset="utf-8">
+<style>
+@font-face { font-family: BSD; src: url(big-shoulders-display-latin-800-normal.woff2); font-weight: 800; }
+html,body { margin:0; width:1280px; height:720px; overflow:hidden; background:#07090a; }
+.card { position:relative; width:1280px; height:720px; overflow:hidden;
+  background:
+    radial-gradient(55% 75% at 72% 45%, rgba(66,227,155,.28), transparent 70%),
+    radial-gradient(circle at 1px 1px, rgba(92,227,154,.22) 1.2px, transparent 1.6px) 0 0/9px 9px,
+    linear-gradient(110deg,#050706 0%,#0a1a12 60%,#04100a 100%); }
+.road { position:absolute; inset:0; }
+.mask { position:absolute; right:70px; top:60px; width:470px; height:470px;
+  filter: drop-shadow(0 0 60px rgba(66,227,155,.45)) drop-shadow(0 20px 30px rgba(0,0,0,.8)); }
+.word { position:absolute; left:84px; top:250px; font:800 158px/0.85 BSD; letter-spacing:.02em; color:#f4f4f1;
+  text-transform:uppercase; text-shadow:0 6px 40px rgba(0,0,0,.6); }
+.kicker { position:absolute; left:90px; top:188px; font:800 30px BSD; letter-spacing:.34em; color:#5ce39a; text-transform:uppercase; }
+.sub { position:absolute; left:90px; top:400px; font:800 34px BSD; letter-spacing:.14em; color:#9aa7a0; text-transform:uppercase; }
+.bar { position:absolute; left:90px; top:464px; width:220px; height:8px; background:#e62429; }
+</style>
+<div class="card">
+  <svg class="road" viewBox="0 0 1280 720">
+    <path d="M-20 650 C 220 560 300 690 520 610 S 820 520 900 600 S 1150 700 1320 620" fill="none" stroke="#1b2420" stroke-width="34" stroke-linecap="round"/>
+    <path d="M-20 650 C 220 560 300 690 520 610 S 820 520 900 600 S 1150 700 1320 620" fill="none" stroke="#3b4a43" stroke-width="3" stroke-dasharray="18 16"/>
+    <path d="M-20 650 C 220 560 300 690 520 610" fill="none" stroke="#e62429" stroke-width="6"/>
+    <g fill="#f4f4f1" stroke="#07090a" stroke-width="5"><circle cx="150" cy="606" r="14"/><circle cx="380" cy="640" r="14"/></g>
+    <circle cx="520" cy="610" r="17" fill="#e62429" stroke="#f4f4f1" stroke-width="5"/>
+    <g fill="#26312c" stroke="#07090a" stroke-width="5"><circle cx="720" cy="560" r="13"/><circle cx="900" cy="600" r="13"/><circle cx="1090" cy="650" r="13"/></g>
+  </svg>
+  <svg class="mask" viewBox="0 0 64 64">
+    <defs><linearGradient id="iron" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0" stop-color="#9fb3ad"/><stop offset=".45" stop-color="#4d625b"/><stop offset="1" stop-color="#18231f"/></linearGradient></defs>
+      <path fill="url(#iron)" fill-rule="evenodd" d="
+    M32 2 C17 2 8 13 7 28 L6 47 C10 55 20 61 32 62 C44 61 54 55 58 47 L57 28 C56 13 47 2 32 2 Z
+    M32 10 C22 10 16 17 15.5 27 L15.5 43 C18 50 25 54.5 32 55.5 C39 54.5 46 50 48.5 43 L48.5 27 C48 17 42 10 32 10 Z" />
+  <path fill="url(#iron)" fill-rule="evenodd" d="
+    M32 13.5 C24.5 13.5 19.5 19 19.5 27 L19.5 41.5 C21.5 47.5 26.5 51 32 52 C37.5 51 42.5 47.5 44.5 41.5 L44.5 27 C44.5 19 39.5 13.5 32 13.5 Z
+    M21.5 25.5 L29.5 27.5 L29.5 30.5 L22 29.5 Z
+    M42.5 25.5 L34.5 27.5 L34.5 30.5 L42 29.5 Z
+    M29 32 L30.2 32 L30.6 40 L29.4 40 Z
+    M35 32 L33.8 32 L33.4 40 L34.6 40 Z
+    M25 42 H39 V44 H25 Z
+    M26.5 46 H37.5 V48 H26.5 Z" />
+  </svg>
+  <div class="kicker">MCU watch paths</div>
+  <div class="word">Doomsday</div>
+  <div class="sub">The road to Dec 18, 2026</div>
+  <div class="bar"></div>
+</div>

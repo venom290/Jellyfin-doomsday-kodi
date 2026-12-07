@@ -1,0 +1,21 @@
+# Local dev environment: a throwaway Jellyfin 12.4 with the plugin build mounted in.
+#   dotnet build -c Release    # from the repo root
+#   dev/up.sh                  # seeds fake media, starts Jellyfin, runs setup
+# Then open http://localhost:8097 (dev / dev). After rebuilding: docker compose restart.
+name: doomsday-dev
+
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:12.4
+    # Run as you, so files Jellyfin writes into the build output stay yours.
+    user: "${UID:-1000}:${GID:-1000}"
+    ports:
+      - "8097:8096"
+    volumes:
+      - ./data/config:/config
+      - ./data/cache:/cache
+      - ./data/media:/media:ro
+      # Plugin build output. Jellyfin loads it from /config/plugins/<Name>_<version>/
+      # and writes a meta.json there, so this mount has to be writable.
+      - ../src/Jellyfin.Plugin.Doomsday/bin/Release/net10.0:/config/plugins/Doomsday_0.1.0.0
+    restart: unless-stopped

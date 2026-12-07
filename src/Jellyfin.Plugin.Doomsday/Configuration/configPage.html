@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Doomsday</title>
+</head>
+<body>
+    <div id="doomsdayConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+        <div data-role="content">
+            <div class="content-primary">
+                <form id="doomsdayConfigForm">
+                    <h2>Doomsday</h2>
+                    <p>Franchise watch paths. Users open the map at <code>/Doomsday/</code> on this server.</p>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="showInMenu" name="showInMenu" type="checkbox" is="emby-checkbox" />
+                            <span>Show Doomsday in the Jellyfin menu</span>
+                        </label>
+                        <div class="fieldDescription checkboxFieldDescription">Needs the Plugin Pages plugin. Users find it in the web app's side menu.</div>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="showInHeader" name="showInHeader" type="checkbox" is="emby-checkbox" />
+                            <span>Show a Doomsday button in the Jellyfin header</span>
+                        </label>
+                        <div class="fieldDescription checkboxFieldDescription">Needs the File Transformation plugin. Users may need to refresh the web app after changing this.</div>
+                    </div>
+
+                    <!-- Seerr requests aren't built yet. The fields stay (hidden) so saved values survive. -->
+                    <div hidden>
+                    <h3>Seerr (optional)</h3>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="seerrUrl">Seerr URL</label>
+                        <input id="seerrUrl" name="seerrUrl" type="url" is="emby-input" placeholder="http://seerr:5055" />
+                        <div class="fieldDescription">Address Jellyfin can reach Seerr on. Leave empty to turn requests off.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="seerrApiKey">Seerr API key</label>
+                        <input id="seerrApiKey" name="seerrApiKey" type="password" is="emby-input" autocomplete="off" />
+                        <div class="fieldDescription">From Seerr: Settings, General. Stays on this server.</div>
+                    </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="enableRequests" name="enableRequests" type="checkbox" is="emby-checkbox" />
+                            <span>Let users request missing titles</span>
+                        </label>
+                    </div>
+                    </div>
+                    <div>
+                        <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                            <span>Save</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <script type="text/javascript">
+            (function () {
+                var pluginId = '81b22e4d-41fe-45f9-a86b-3600b32c8bd4';
+                var page = document.querySelector('#doomsdayConfigPage');
+
+                page.addEventListener('pageshow', function () {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        page.querySelector('#seerrUrl').value = config.SeerrUrl || '';
+                        page.querySelector('#seerrApiKey').value = config.SeerrApiKey || '';
+                        page.querySelector('#enableRequests').checked = !!config.EnableRequests;
+                        page.querySelector('#showInMenu').checked = config.ShowInJellyfinMenu !== false;
+                        page.querySelector('#showInHeader').checked = config.ShowInJellyfinHeader !== false;
+                        Dashboard.hideLoadingMsg();
+                    });
+                });
+
+                page.querySelector('#doomsdayConfigForm').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        config.SeerrUrl = page.querySelector('#seerrUrl').value.trim();
+                        config.SeerrApiKey = page.querySelector('#seerrApiKey').value.trim();
+                        config.EnableRequests = page.querySelector('#enableRequests').checked;
+                        config.ShowInJellyfinMenu = page.querySelector('#showInMenu').checked;
+                        config.ShowInJellyfinHeader = page.querySelector('#showInHeader').checked;
+                        ApiClient.updatePluginConfiguration(pluginId, config).then(Dashboard.processPluginConfigurationUpdateResult);
+                    });
+                    return false;
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>
