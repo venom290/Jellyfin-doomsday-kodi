@@ -169,8 +169,8 @@ def _fetch(app, fn: Callable[[], Any]) -> Any:
             borrowed = app.session.borrowed
             own_refused = e.unauthorized and not borrowed
             msg = describe_error(e, borrowed, app.session.server)
-            choice = xbmcgui.Dialog().yesnocustom(
-                "Something went wrong", msg, "Connection check", "Close", "Sign in again" if own_refused else "Try again")
+            choice = _ask("Something went wrong", msg, "Connection check", "Close",
+                          "Sign in again" if own_refused else "Try again")
             if choice == 1:
                 if own_refused:
                     raise _SignInAgain()
@@ -179,6 +179,15 @@ def _fetch(app, fn: Callable[[], Any]) -> Any:
                 check.run()
                 continue
             return None
+
+
+def _ask(heading: str, message: str, custom: str, no: str, yes: str) -> int:
+    """yesnocustom with the yes button focused: 1 yes, 0 no, 2 custom, -1 cancelled."""
+    d = xbmcgui.Dialog()
+    try:
+        return d.yesnocustom(heading, message, custom, no, yes, defaultbutton=xbmcgui.DLG_YESNO_YES_BTN)
+    except (TypeError, AttributeError):  # Kodi 19: no defaultbutton
+        return d.yesnocustom(heading, message, custom, no, yes)
 
 
 def _no_screen(route: str) -> None:
