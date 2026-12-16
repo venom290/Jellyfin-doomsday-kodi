@@ -1,4 +1,4 @@
-import type { PackSummary, PathState, PlaylistSyncResult } from './types';
+import type { FranchiseChoice, PackSummary, PackTitles, PathState, PlaylistSyncResult, RouteSummary, SeerrStatus } from './types';
 
 // The app is served at <jellyfin>/Doomsday/. Everything before /Doomsday is the server's base URL
 // (which may include a reverse-proxy prefix like /jellyfin). In `vite dev` it's the dev origin.
@@ -29,7 +29,7 @@ export function configureEmbedded(): void {
 }
 
 const CLIENT = 'Doomsday';
-const VERSION = '1.0.1';
+const VERSION = '2.0.0';
 
 function deviceId(): string {
   const key = 'doomsday_device_id';
@@ -68,8 +68,29 @@ export async function request<T>(path: string, init: RequestInit & { token?: str
 }
 
 export const api = {
-  me: (token: string) => request<{ UserId: string; Name: string }>('/Doomsday/api/me', { token }),
+  me: (token: string) =>
+    request<{ UserId: string; Name: string; CanManageCollections?: boolean; CanRequest?: boolean }>('/Doomsday/api/me', { token }),
   packs: (token: string) => request<PackSummary[]>('/Doomsday/api/packs', { token }),
+  franchises: (token: string) => request<FranchiseChoice>('/Doomsday/api/me/franchises', { token }),
+  setFranchises: (token: string, packs: string[]) =>
+    request<void>('/Doomsday/api/me/franchises', { token, method: 'PUT', body: JSON.stringify({ Packs: packs }) }),
+  titles: (token: string, pack: string) => request<PackTitles>(`/Doomsday/api/packs/${encodeURIComponent(pack)}/titles`, { token }),
+  saveOwnRoute: (token: string, pack: string, route: { Name: string; Base?: string; Keys: string[] }) =>
+    request<RouteSummary>(`/Doomsday/api/me/packs/${encodeURIComponent(pack)}/route`, { token, method: 'PUT', body: JSON.stringify(route) }),
+  deleteOwnRoute: (token: string, pack: string) =>
+    request<void>(`/Doomsday/api/me/packs/${encodeURIComponent(pack)}/route`, { token, method: 'DELETE' }),
+  setWatched: (token: string, pack: string, key: string, watched: boolean) =>
+    request<void>(`/Doomsday/api/me/packs/${encodeURIComponent(pack)}/titles/${encodeURIComponent(key)}/watched`, {
+      token,
+      method: watched ? 'PUT' : 'DELETE',
+    }),
+  requestStatus: (token: string, pack: string, key: string) =>
+    request<SeerrStatus>(`/Doomsday/api/me/packs/${encodeURIComponent(pack)}/titles/${encodeURIComponent(key)}/request`, { token }),
+  requestTitle: (token: string, pack: string, key: string) =>
+    request<SeerrStatus>(`/Doomsday/api/me/packs/${encodeURIComponent(pack)}/titles/${encodeURIComponent(key)}/request`, {
+      token,
+      method: 'POST',
+    }),
   route: (token: string, pack: string, route: string) =>
     request<PathState>(`/Doomsday/api/packs/${encodeURIComponent(pack)}/routes/${encodeURIComponent(route)}`, { token }),
   syncPlaylist: (token: string, pack: string, route: string) =>
@@ -77,9 +98,14 @@ export const api = {
       token,
       method: 'POST',
     }),
+  syncCollection: (token: string, pack: string, route: string) =>
+    request<PlaylistSyncResult>(`/Doomsday/api/packs/${encodeURIComponent(pack)}/routes/${encodeURIComponent(route)}/collection`, {
+      token,
+      method: 'POST',
+    }),
 };
 
-/** Link to a playlist (or any item) in Jellyfin's web client. */
+/** Link to a playlist or collection (or any item) in Jellyfin's web client. */
 export function playlistUrl(playlistId: string): string {
   return itemUrl(playlistId);
 }
@@ -94,4 +120,9 @@ export function itemUrl(itemId: string): string {
   // Inside the web client, stay in the app with a hash route instead of reloading it.
   if (embedded) return `#/details?id=${itemId}`;
   return `${serverBase}/web/#/details?id=${itemId}`;
+}
+
+/** Jellyfin's home screen, for the standalone page's way back. */
+export function homeUrl(): string {
+  return `${serverBase}/web/`;
 }

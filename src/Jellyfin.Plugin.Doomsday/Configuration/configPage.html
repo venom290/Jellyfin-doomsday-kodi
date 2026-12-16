@@ -28,9 +28,25 @@
                         <div class="fieldDescription checkboxFieldDescription">Needs the File Transformation plugin. Users may need to refresh the web app after changing this.</div>
                     </div>
 
-                    <!-- Seerr requests aren't built yet. The fields stay (hidden) so saved values survive. -->
-                    <div hidden>
+                    <h3>Franchises</h3>
+                    <p class="fieldDescription">Hidden franchises disappear for everyone. Each person picks which of the rest they see. Franchise buttons and links open Doomsday straight on that franchise.</p>
+                    <div style="overflow-x:auto">
+                        <table id="franchiseTable" style="border-collapse:collapse;width:100%;min-width:420px;margin:.5em 0 1.5em">
+                            <thead>
+                                <tr style="text-align:left">
+                                    <th style="padding:.5em .6em .5em 0">Franchise</th>
+                                    <th style="padding:.5em .6em">Show</th>
+                                    <th style="padding:.5em .6em">Header button</th>
+                                    <th style="padding:.5em .6em">Menu link</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+
+                    <div>
                     <h3>Seerr (optional)</h3>
+                    <p class="fieldDescription">Connect Seerr (or Overseerr, Jellyseerr) and people can request missing titles from a title's card. Requests are made as that person, so their Seerr permissions, quota and approval rules apply.</p>
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="seerrUrl">Seerr URL</label>
                         <input id="seerrUrl" name="seerrUrl" type="url" is="emby-input" placeholder="http://seerr:5055" />
@@ -39,7 +55,7 @@
                     <div class="inputContainer">
                         <label class="inputLabel inputLabelUnfocused" for="seerrApiKey">Seerr API key</label>
                         <input id="seerrApiKey" name="seerrApiKey" type="password" is="emby-input" autocomplete="off" />
-                        <div class="fieldDescription">From Seerr: Settings, General. Stays on this server.</div>
+                        <div class="fieldDescription">From Seerr: Settings, General. Stays on this server and never reaches a browser.</div>
                     </div>
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label">
@@ -60,10 +76,73 @@
             (function () {
                 var pluginId = '81b22e4d-41fe-45f9-a86b-3600b32c8bd4';
                 var page = document.querySelector('#doomsdayConfigPage');
+                var packs = [];
+
+                function has(list, id) {
+                    return (list || []).some(function (x) { return x.toLowerCase() === id.toLowerCase(); });
+                }
+
+                function drawFranchises(config) {
+                    var body = page.querySelector('#franchiseTable tbody');
+                    body.innerHTML = '';
+                    var shelf = null;
+                    packs.forEach(function (p) {
+                        // Packs arrive by shelf, most popular first; each shelf gets a heading row.
+                        if (p.Category && p.Category !== shelf) {
+                            shelf = p.Category;
+                            var head = document.createElement('tr');
+                            head.className = 'shelf';
+                            var th = document.createElement('th');
+                            th.colSpan = 4;
+                            th.scope = 'colgroup';
+                            th.style.cssText = 'text-align:left;padding:1.2em 0 .4em;font-size:.8em;letter-spacing:.12em;text-transform:uppercase;opacity:.7';
+                            th.textContent = shelf;
+                            head.appendChild(th);
+                            body.appendChild(head);
+                        }
+                        var tr = document.createElement('tr');
+                        tr.dataset.pack = p.Id;
+                        tr.style.borderTop = '1px solid rgba(128,128,128,.25)';
+                        var name = document.createElement('td');
+                        name.style.padding = '.6em .6em .6em 0';
+                        name.textContent = p.Name;
+                        tr.appendChild(name);
+                        [['show', !has(config.HiddenPacks, p.Id)], ['header', has(config.HeaderPacks, p.Id)], ['menu', has(config.MenuPacks, p.Id)]].forEach(function (c) {
+                            var td = document.createElement('td');
+                            td.style.padding = '.6em';
+                            var box = document.createElement('input');
+                            box.type = 'checkbox';
+                            box.dataset.kind = c[0];
+                            box.checked = c[1];
+                            box.setAttribute('aria-label', c[0] + ' ' + p.Name);
+                            td.appendChild(box);
+                            tr.appendChild(td);
+                        });
+                        body.appendChild(tr);
+                    });
+                }
+
+                function readFranchises(config) {
+                    config.HiddenPacks = [];
+                    config.HeaderPacks = [];
+                    config.MenuPacks = [];
+                    page.querySelectorAll('#franchiseTable tbody tr[data-pack]').forEach(function (tr) {
+                        var id = tr.dataset.pack;
+                        if (!tr.querySelector('[data-kind="show"]').checked) config.HiddenPacks.push(id);
+                        if (tr.querySelector('[data-kind="header"]').checked) config.HeaderPacks.push(id);
+                        if (tr.querySelector('[data-kind="menu"]').checked) config.MenuPacks.push(id);
+                    });
+                }
 
                 page.addEventListener('pageshow', function () {
                     Dashboard.showLoadingMsg();
-                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    Promise.all([
+                        ApiClient.getPluginConfiguration(pluginId),
+                        ApiClient.getJSON(ApiClient.getUrl('Doomsday/api/admin/packs')).catch(function () { return []; })
+                    ]).then(function (results) {
+                        var config = results[0];
+                        packs = results[1] || [];
+                        drawFranchises(config);
                         page.querySelector('#seerrUrl').value = config.SeerrUrl || '';
                         page.querySelector('#seerrApiKey').value = config.SeerrApiKey || '';
                         page.querySelector('#enableRequests').checked = !!config.EnableRequests;
@@ -82,6 +161,7 @@
                         config.EnableRequests = page.querySelector('#enableRequests').checked;
                         config.ShowInJellyfinMenu = page.querySelector('#showInMenu').checked;
                         config.ShowInJellyfinHeader = page.querySelector('#showInHeader').checked;
+                        readFranchises(config);
                         ApiClient.updatePluginConfiguration(pluginId, config).then(Dashboard.processPluginConfigurationUpdateResult);
                     });
                     return false;

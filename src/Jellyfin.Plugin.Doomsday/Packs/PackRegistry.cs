@@ -26,8 +26,12 @@ public sealed class PackRegistry
         _packs = LoadEmbedded(assembly).ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>Gets all packs, sorted by name.</summary>
-    public IReadOnlyList<PathPack> All => _packs.Values.OrderBy(p => p.Name, StringComparer.Ordinal).ToList();
+    /// <summary>Gets all packs by shelf, then most popular first, then by name.</summary>
+    public IReadOnlyList<PathPack> All => _packs.Values
+        .OrderBy(p => PackCategories.Rank(p.Category))
+        .ThenByDescending(p => p.Popularity)
+        .ThenBy(p => p.Name, StringComparer.Ordinal)
+        .ToList();
 
     /// <summary>Finds a pack by id.</summary>
     /// <param name="id">Pack id, e.g. "mcu".</param>

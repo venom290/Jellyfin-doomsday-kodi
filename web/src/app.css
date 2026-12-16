@@ -13,6 +13,8 @@
   --dim: #64645f;
   --red: #e62429;
   --red-deep: #9e1418;
+  /* Text on the accent; the app switches it to dark for light accents. */
+  --on-red: #fff;
   --doom: #5ce39a;
   --doom-deep: #0f3d27;
   --amber: #f4b13e;
@@ -92,7 +94,7 @@ body.doomsday-standalone {
 .doomsday-root .btn.primary {
   background: var(--red);
   border-color: var(--red);
-  color: #fff;
+  color: var(--on-red);
 }
 
 .doomsday-root .btn.primary:hover:not(:disabled) {

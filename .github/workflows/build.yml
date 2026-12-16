@@ -27,9 +27,18 @@ jobs:
           npm run check
           npm run build
 
+      - name: Covers
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          scripts/covers.sh
+
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+          # Runtimes for the Jellyfin 10.10 (.NET 8) and 10.11 (.NET 9) test runs.
+          dotnet-version: |
+            8.0.x
+            9.0.x
 
       - name: Restore
         run: dotnet restore
