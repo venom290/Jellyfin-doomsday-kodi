@@ -1,6 +1,6 @@
 <script lang="ts">
   import { itemUrl } from './api';
-  import { backdropUrl, logoUrl } from './art';
+  import { logoUrl, sceneUrl } from './art';
   import SagaBar from './SagaBar.svelte';
   import type { NodeState, PathState } from './types';
 
@@ -20,10 +20,17 @@
 
   // Feature the next title; with nothing left to watch, the most recent owned title.
   const featured = $derived(nextUp ?? [...path.Nodes].reverse().find((n) => n.ItemId && n.Status !== 'missing'));
+  // The picture behind it: the featured title, or with nothing owned yet, where the route starts.
+  const scene = $derived(featured ?? path.Nodes[0]);
   let logoFailed = $state(false);
+  let sceneFailed = $state(false);
   $effect(() => {
     void featured?.Key;
     logoFailed = false;
+  });
+  $effect(() => {
+    void scene?.Key;
+    sceneFailed = false;
   });
 
   function meta(n: NodeState): string {
@@ -33,10 +40,10 @@
 </script>
 
 <div class="hero-wrap">
-<section class="hero" class:has-art={!!featured?.Art?.Backdrop}>
-  {#if featured?.ItemId && featured.Art?.Backdrop}
-    {#key featured.Key}
-      <img class="backdrop" src={backdropUrl(featured.ItemId)} alt="" />
+<section class="hero" class:has-art={!!scene && !sceneFailed}>
+  {#if scene && !sceneFailed}
+    {#key scene.Key}
+      <img class="backdrop" src={sceneUrl(scene)} alt="" onerror={() => (sceneFailed = true)} />
     {/key}
   {/if}
   <div class="shade" aria-hidden="true"></div>
@@ -158,6 +165,7 @@
     margin: 6px 0 0;
     padding: 4px 10px 3px;
     background: var(--red);
+    color: var(--on-red);
     font-family: var(--display);
     font-weight: 800;
     font-size: 15px;

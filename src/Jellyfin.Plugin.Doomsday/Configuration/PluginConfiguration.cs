@@ -19,6 +19,21 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets a value indicating whether to add a Doomsday button to Jellyfin's header (needs the File Transformation plugin).</summary>
     public bool ShowInJellyfinHeader { get; set; } = true;
 
+    /// <summary>Gets or sets the franchises (pack ids) hidden from everyone on this server.</summary>
+    public List<string> HiddenPacks { get; set; } = [];
+
+    /// <summary>Gets or sets the franchises that get their own button in Jellyfin's header (needs File Transformation).</summary>
+    public List<string> HeaderPacks { get; set; } = [];
+
+    /// <summary>Gets or sets the franchises that get their own link in Jellyfin's menu (needs Plugin Pages).</summary>
+    public List<string> MenuPacks { get; set; } = [];
+
     /// <summary>Gets or sets a value indicating whether users can request missing titles.</summary>
     public bool EnableRequests { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the playlists and collections Doomsday has put a cover on. Each gets its cover
+    /// once, so a cover someone sets afterwards is kept.
+    /// </summary>
+    public List<Guid> CoveredItems { get; set; } = [];
 }

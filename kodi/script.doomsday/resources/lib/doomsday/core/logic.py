@@ -37,7 +37,7 @@ class Chapter:
 
     @property
     def owned(self) -> int:
-        return sum(1 for n in self.nodes if n.status != MISSING)
+        return sum(1 for n in self.nodes if n.in_library)
 
     @property
     def scene(self) -> Optional[NodeState]:
@@ -110,13 +110,15 @@ def saga_percent(state: PathState) -> int:
 
 
 def counts(state: PathState) -> Tuple[int, int, int]:
-    """(watched, owned, total) for the saga bar."""
+    """(watched, owned, total) for the saga bar. Owned is "in your library", as the
+    server counts it: a title marked watched by hand is watched but not owned."""
     watched = sum(1 for n in state.nodes if n.status == WATCHED)
-    owned = sum(1 for n in state.nodes if n.status != MISSING)
+    owned = sum(1 for n in state.nodes if n.in_library)
     return watched, owned, len(state.nodes)
 
 
 def missing(state: PathState) -> List[NodeState]:
+    """Titles still to get: not in the library and not marked as seen elsewhere."""
     return [n for n in state.nodes if n.status == MISSING]
 
 
@@ -142,7 +144,7 @@ def card_meta(n: NodeState) -> str:
 def card_status_line(n: NodeState) -> str:
     """NodeCard.svelte statusLine."""
     if n.status == WATCHED:
-        return "Watched"
+        return "Watched elsewhere" if n.marked_watched else "Watched"
     if n.status == IN_PROGRESS:
         return "{} of {} episodes watched".format(n.episodes.watched, n.episodes.owned) if n.episodes else "In progress"
     if n.status == OWNED:

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { backdropUrl, characterPhotoUrl, debutsIn } from './art';
+  import { characterPhotoUrl, debutsIn, sceneUrl } from './art';
   import type { NodeState } from './types';
 
   // The opening card of a phase: a backdrop from the phase, its stats, and the characters who
@@ -18,9 +18,15 @@
     return lo === hi ? `${lo}` : `${lo} – ${hi}`;
   });
   const watched = $derived(nodes.filter((n) => n.Status === 'watched').length);
-  const owned = $derived(nodes.filter((n) => n.Status !== 'missing').length);
-  // Last owned title with a backdrop sets the scene (often the phase's big team-up).
-  const scene = $derived([...nodes].reverse().find((n) => n.ItemId && n.Art?.Backdrop));
+  const owned = $derived(nodes.filter((n) => !!n.ItemId).length);
+  // Last owned title with a backdrop sets the scene (often the phase's big team-up); with nothing
+  // owned, the chapter's last title, from TMDB.
+  const scene = $derived([...nodes].reverse().find((n) => n.ItemId && n.Art?.Backdrop) ?? nodes.at(-1));
+  let sceneFailed = $state(false);
+  $effect(() => {
+    void scene?.Key;
+    sceneFailed = false;
+  });
   // Curated in the pack, so a debut doesn't depend on what you own.
   const shown = $derived(debutsIn(nodes));
   const initials = (s: string) =>
@@ -32,9 +38,9 @@
       .toUpperCase();
 </script>
 
-<header class="chapter" class:has-scene={!!scene}>
-  {#if scene?.ItemId}
-    <img class="scene" src={backdropUrl(scene.ItemId, 1600)} alt="" loading="lazy" />
+<header class="chapter" class:has-scene={!!scene && !sceneFailed}>
+  {#if scene && !sceneFailed}
+    <img class="scene" src={sceneUrl(scene, 1600)} alt="" loading="lazy" onerror={() => (sceneFailed = true)} />
   {/if}
   <div class="shade" aria-hidden="true"></div>
 

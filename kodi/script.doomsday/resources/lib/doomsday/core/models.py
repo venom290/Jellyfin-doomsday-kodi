@@ -33,16 +33,22 @@ class Character:
         )
 
 
+CUSTOM_ROUTE = "mine"  # the person's own watch order (made in the web map's order editor)
+
+
 @dataclass
 class RouteSummary:
     id: str
     name: str
     count: int
     description: Optional[str] = None
+    custom: bool = False         # the person's own order, not one of the pack's
+    base: Optional[str] = None   # for a custom order, the pack route it started from
 
     @classmethod
     def from_json(cls, d: Dict[str, Any]) -> "RouteSummary":
-        return cls(id=d.get("Id", ""), name=d.get("Name", ""), count=int(d.get("Count", 0)), description=d.get("Description"))
+        return cls(id=d.get("Id", ""), name=d.get("Name", ""), count=int(d.get("Count", 0)),
+                   description=d.get("Description"), custom=bool(d.get("Custom")), base=d.get("Base"))
 
 
 @dataclass
@@ -52,6 +58,12 @@ class Finale:
     release_date: str  # yyyy-mm-dd
     tmdb: Optional[int] = None
     backdrop: Optional[str] = None
+    streaming: bool = False  # premieres on a streaming service rather than in theaters
+
+    @property
+    def release_word(self) -> str:
+        """'Streaming' or 'In theaters', before the date."""
+        return "Streaming" if self.streaming else "In theaters"
 
     @classmethod
     def from_json(cls, d: Dict[str, Any]) -> "Finale":
@@ -61,6 +73,7 @@ class Finale:
             release_date=d.get("ReleaseDate", ""),
             tmdb=d.get("Tmdb"),
             backdrop=d.get("Backdrop"),
+            streaming=bool(d.get("Streaming")),
         )
 
 
@@ -70,6 +83,8 @@ class PackSummary:
     name: str
     routes: List[RouteSummary]
     finale: Optional[Finale] = None
+    short_name: str = ""   # server 2.x: the label for tabs and buttons ("MCU")
+    server_2x: bool = False  # the server sent 2.x fields (it has TMDB backdrops, marks, requests)
 
     @classmethod
     def from_json(cls, d: Dict[str, Any]) -> "PackSummary":
@@ -79,6 +94,8 @@ class PackSummary:
             name=d.get("Name", ""),
             routes=[RouteSummary.from_json(r) for r in d.get("Routes") or []],
             finale=Finale.from_json(fin) if fin else None,
+            short_name=d.get("ShortName") or d.get("Name", ""),
+            server_2x="ShortName" in d,
         )
 
 
@@ -103,10 +120,18 @@ class NodeState:
     has_backdrop: bool = False
     has_logo: bool = False
     introduces: List[Character] = field(default_factory=list)
+    # Server 2.x: watched only because the person marked it by hand (seen outside
+    # Jellyfin). Such a title can be "watched" without being in the library.
+    marked_watched: bool = False
 
     @property
     def owned(self) -> bool:
         return bool(self.item_id) and self.status != MISSING
+
+    @property
+    def in_library(self) -> bool:
+        """In the Jellyfin library, whatever its status (the server's Progress.Owned)."""
+        return bool(self.item_id)
 
     @classmethod
     def from_json(cls, d: Dict[str, Any]) -> "NodeState":
@@ -127,6 +152,7 @@ class NodeState:
             has_backdrop=bool(art.get("Backdrop")),
             has_logo=bool(art.get("Logo")),
             introduces=[Character.from_json(c) for c in d.get("Introduces") or []],
+            marked_watched=bool(d.get("MarkedWatched")),
         )
 
 
@@ -185,3 +211,36 @@ class PlaylistSyncResult:
             outcome=d.get("Outcome", "nothingOwned"),
             playlist_id=d.get("PlaylistId"),
         )
+
+
+# Where a title stands in Seerr for the signed-in user (server 2.x, Seerr set up).
+SEERR_REQUESTABLE = ("None", "Partial", "Refused")
+SEERR_REQUESTED = ("Pending", "Processing")
+
+
+@dataclass
+class SeerrStatus:
+    state: str   # Off | NoAccount | Unknown | None | Pending | Processing | Partial | Available | Blocked | Refused | Error
+    message: Optional[str] = None
+
+    @property
+    def requestable(self) -> bool:
+        return self.state in SEERR_REQUESTABLE
+
+    @classmethod
+    def from_json(cls, d: Dict[str, Any]) -> "SeerrStatus":
+        return cls(state=str(d.get("State") or "Unknown"), message=d.get("Message"))
+
+
+@dataclass
+class Features:
+    """What the signed-in user may do on this server (/Doomsday/api/me). An older
+    server (1.x) has neither, so both default to off."""
+    can_request: bool = False             # request missing titles in Seerr
+    can_manage_collections: bool = False  # save a route as a collection
+    can_mark_seen: bool = False           # mark titles watched by hand (any 2.x server)
+
+    @classmethod
+    def from_json(cls, d: Dict[str, Any]) -> "Features":
+        return cls(can_request=bool(d.get("CanRequest")), can_manage_collections=bool(d.get("CanManageCollections")),
+                   can_mark_seen="CanManageCollections" in d)

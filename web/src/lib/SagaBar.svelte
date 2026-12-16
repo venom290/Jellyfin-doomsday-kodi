@@ -5,7 +5,7 @@
   let { nodes, nextUpKey }: { nodes: NodeState[]; nextUpKey?: string } = $props();
 
   const watched = $derived(nodes.filter((n) => n.Status === 'watched').length);
-  const owned = $derived(nodes.filter((n) => n.Status !== 'missing').length);
+  const owned = $derived(nodes.filter((n) => !!n.ItemId).length);
   const pct = $derived(nodes.length ? Math.round((watched / nodes.length) * 100) : 0);
 </script>
 

@@ -111,3 +111,14 @@ def test_road_variants():
     assert rv(["watched", "owned", "watched"]) == ["full", "full", "full"]
     assert rv(["watched"]) == ["full"]
     assert rv(["inProgress", "missing"]) == ["unlit", "unlit"]
+
+
+def test_a_title_seen_elsewhere_is_watched_but_not_owned_or_missing():
+    seen_ = node("b", "watched", item=False)
+    seen_.marked_watched = True
+    st = state([node("a", "watched"), seen_, node("c", "missing", item=False)])
+    assert logic.counts(st) == (2, 1, 3)          # watched, in your library, total (as the server counts)
+    assert [n.key for n in logic.missing(st)] == ["c"]
+    assert logic.card_status_line(seen_) == "Watched elsewhere"
+    assert logic.character_state(seen_) == "met"
+    assert logic.chapters(st.nodes)[0].owned == 1

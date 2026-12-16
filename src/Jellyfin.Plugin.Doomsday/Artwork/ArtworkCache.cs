@@ -40,6 +40,17 @@ public sealed class ArtworkCache
     public Task<string?> GetPosterAsync(NodeType type, int tmdb, CancellationToken ct) =>
         GetAsync($"poster-{(type == NodeType.Tv ? "tv" : "movie")}-{tmdb}", TmdbImageSize.Poster, () => LookupPoster(type, tmdb, ct), ct);
 
+    /// <summary>
+    /// Gets a cached backdrop for a title, fetching it the first time. Fills the hero and chapter
+    /// cards when you don't own a title from them yet.
+    /// </summary>
+    /// <param name="type">Movie or TV.</param>
+    /// <param name="tmdb">TMDB id.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Path to a JPEG, or null if none could be found.</returns>
+    public Task<string?> GetBackdropAsync(NodeType type, int tmdb, CancellationToken ct) =>
+        GetAsync($"backdrop-{(type == NodeType.Tv ? "tv" : "movie")}-{tmdb}", TmdbImageSize.Backdrop, () => LookupBackdrop(type, tmdb, ct), ct);
+
     /// <summary>Gets a cached headshot for an actor, fetching it the first time.</summary>
     /// <param name="actor">Actor name.</param>
     /// <param name="ct">Cancellation.</param>
@@ -68,6 +79,23 @@ public sealed class ArtworkCache
             ? await _providers.GetRemoteSearchResults<Series, SeriesInfo>(new RemoteSearchQuery<SeriesInfo> { SearchInfo = new SeriesInfo { ProviderIds = ids } }, ct).ConfigureAwait(false)
             : await _providers.GetRemoteSearchResults<Movie, MovieInfo>(new RemoteSearchQuery<MovieInfo> { SearchInfo = new MovieInfo { ProviderIds = ids } }, ct).ConfigureAwait(false);
         return results.FirstOrDefault(r => r.ImageUrl is not null)?.ImageUrl;
+    }
+
+    private async Task<string?> LookupBackdrop(NodeType type, int tmdb, CancellationToken ct)
+    {
+        // Image providers work from an item's provider ids, so a throwaway item that isn't in the
+        // library is enough to ask TMDB for its backdrops.
+        BaseItem item = type == NodeType.Tv ? new Series() : new Movie();
+        item.SetProviderId(MetadataProvider.Tmdb, tmdb.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var images = await _providers.GetAvailableRemoteImages(
+            item,
+            new RemoteImageQuery("TheMovieDb") { ImageType = ImageType.Backdrop, IncludeAllLanguages = true, IncludeDisabledProviders = true },
+            ct).ConfigureAwait(false);
+        // Textless backdrops first (no title baked in), then the best rated.
+        return images
+            .OrderBy(i => string.IsNullOrEmpty(i.Language) ? 0 : 1)
+            .ThenByDescending(i => i.CommunityRating ?? 0)
+            .FirstOrDefault()?.Url;
     }
 
     /// <summary>Shared fetch-once logic: disk first, then a single in-flight lookup per key.</summary>

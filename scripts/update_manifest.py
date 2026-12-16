@@ -4,7 +4,9 @@
 Jellyfin admins add the manifest's URL under Dashboard > Plugins > Repositories, and Jellyfin
 installs the zip listed for the newest version whose targetAbi the server supports.
 
-usage: update_manifest.py MANIFEST VERSION ZIP_URL ZIP_PATH CHANGELOG
+usage: update_manifest.py MANIFEST VERSION TARGET_ABI ZIP_URL ZIP_PATH CHANGELOG
+
+Run it once per build (Jellyfin 10.10, 10.11, 12.x), oldest first, so the newest lands on top.
 """
 import datetime
 import hashlib
@@ -13,15 +15,14 @@ import pathlib
 import sys
 
 GUID = "81b22e4d-41fe-45f9-a86b-3600b32c8bd4"
-TARGET_ABI = "12.4.0.0"  # The Jellyfin.Controller version the plugin is built against.
 # Jellyfin downloads this when installing and shows it on the plugin's card in the dashboard.
 IMAGE_URL = "https://raw.githubusercontent.com/tjklint/jellyfin-doomsday/main/docs/media/plugin-card.jpg"
-DESCRIPTION = "The MCU as a road map of watch orders, with native playlists and a countdown to Avengers: Doomsday."
-OVERVIEW = "Walk the MCU as a map. Owned titles unlock, watched ones light up, and any route becomes a playlist."
+DESCRIPTION = "Franchise watch orders as road maps: the MCU, Star Wars, Star Trek, Middle-earth and more, with native playlists."
+OVERVIEW = "Walk your franchises as a map. Owned titles unlock, watched ones light up, and any route becomes a playlist."
 
 
 def main() -> None:
-    manifest_path, version, zip_url, zip_path, changelog = sys.argv[1:6]
+    manifest_path, version, target_abi, zip_url, zip_path, changelog = sys.argv[1:7]
     path = pathlib.Path(manifest_path)
     manifest = json.loads(path.read_text()) if path.exists() else []
 
@@ -42,7 +43,7 @@ def main() -> None:
     plugin["versions"].insert(0, {
         "version": version,
         "changelog": changelog,
-        "targetAbi": TARGET_ABI,
+        "targetAbi": target_abi,  # The Jellyfin.Controller version this build is built against.
         "sourceUrl": zip_url,
         "checksum": hashlib.md5(pathlib.Path(zip_path).read_bytes()).hexdigest(),
         "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
