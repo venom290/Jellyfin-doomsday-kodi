@@ -502,7 +502,9 @@ def test_detail(pack, layout, manifest, art):
     dm = bind.detail(missing, st, manifest, art)
     assert dm.props[ids.D_PLAY_LABEL] == "" and dm.props[ids.D_TV] == ""
     assert dm.props[ids.D_STATUSLINE] == "Not in your library yet"
-    assert "/Doomsday/api/art/poster/" in dm.props[ids.D_POSTER] and dm.props[ids.D_BACKDROP] == ""
+    assert "/Doomsday/api/art/poster/" in dm.props[ids.D_POSTER]
+    # Not in the library: the plugin's TMDB backdrop (server 2.x; a 1.x server answers 404).
+    assert "/Doomsday/api/art/backdrop/movie/" in dm.props[ids.D_BACKDROP]
     series = next(n for n in st.nodes if n.type == "tv" and n.status == "owned")
     dm = bind.detail(series, st, manifest, art)
     assert dm.props[ids.D_TV] == "1" and dm.props[ids.D_PLAY_LABEL] == "watch"
