@@ -40,7 +40,7 @@ class DoomsdayApi:
 
     def episodes(self, series_id: str, user_id: str) -> List[Dict[str, Any]]:
         d = self.c.get("/Shows/{}/Episodes".format(series_id),
-                       {"userId": user_id, "enableUserData": "true", "fields": "UserData"}) or {}
+                       {"userId": user_id, "enableUserData": "true", "fields": "UserData", "isMissing": "false"}) or {}
         return d.get("Items") or []
 
     # -- art --------------------------------------------------------------------

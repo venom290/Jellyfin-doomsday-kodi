@@ -1,15 +1,15 @@
 """Pull new builds quickly while testing.
 
-Kodi checks repositories at most once a day by itself. Doomsday asks Kodi to
-refresh them when it starts (at most every few minutes) and from the menu, so a
-new build is installed within seconds of being published. Kodi installs it
-when "Install updates automatically" is on (the default); otherwise it shows
-up under My add-ons as an available update.
+Kodi checks repositories at most once a day by itself. Doomsday reads its own
+repository's addons.xml (through Kodi's file access, the way Kodi reads it)
+shortly after it starts, at most every few minutes. Only when that lists a newer
+build does it ask Kodi to refresh the repositories, which makes Kodi fetch all of
+them. Kodi installs the build when "Install updates automatically" is on (the
+default); otherwise it shows up under My add-ons as an available update.
 
-"Check for a new build" also reads the Doomsday repository's addons.xml
-itself (through Kodi's own file access, the way Kodi reads it), so it can say
-at once when there is nothing newer instead of waiting for an install that
-never comes.
+"Check for a new build" in the menu asks Kodi right away. It reads addons.xml
+too, so it can say at once when there is nothing newer instead of waiting for
+an install that never comes.
 """
 
 import gzip
@@ -18,7 +18,7 @@ import re
 import threading
 import time
 import xml.etree.ElementTree as ET
-from typing import Dict, Optional, Tuple
+from typing import Callable, Dict, Optional, Tuple
 
 import xbmc
 import xbmcaddon
@@ -28,6 +28,7 @@ import xbmcvfs
 from ..kodi import util
 
 MIN_GAP_S = 120
+START_DELAY_S = 8    # at launch: let the map open and its artwork load first
 REPO_ID = "repository.doomsday"
 WAIT_S = 30          # Check for a new build: how long to wait for Kodi when the repository can't be read
 INSTALL_WAIT_S = 60  # ... and once the repository shows a newer build, for Kodi to install it
@@ -65,14 +66,13 @@ def _mark() -> None:
         pass
 
 
-def _refresh_and_wait(timeout_s: float, monitor: xbmc.Monitor) -> Optional[str]:
+def _refresh_and_wait(timeout_s: float, stop: threading.Event) -> Optional[str]:
     """Ask Kodi to refresh repositories; return the new version if one lands."""
     before = util.VERSION
     xbmc.executebuiltin("UpdateAddonRepos")
-    _mark()
     deadline = time.time() + timeout_s
     while time.time() < deadline:
-        if monitor.waitForAbort(2):
+        if stop.wait(POLL_S):
             return None
         v = installed_version()
         if v and v != before:
@@ -85,19 +85,26 @@ def background_enabled() -> bool:
     return util.setting("dev_updates").strip().lower() != "false"
 
 
-def check_in_background() -> None:
-    """At launch: refresh repositories without blocking, tell the user if an update lands."""
-    if not background_enabled():
-        return
-    if time.time() - _last() < MIN_GAP_S:
-        return
+def check_in_background() -> Callable[[], None]:
+    """At launch: look for a newer build without blocking, and tell the user if
+    Kodi installs one. Returns a function that ends the check (Doomsday closes)."""
+    stop = threading.Event()
+    if not background_enabled() or time.time() - _last() < MIN_GAP_S:
+        return stop.set
 
     def work():
-        v = _refresh_and_wait(45, xbmc.Monitor())
+        if stop.wait(START_DELAY_S):
+            return
+        _mark()
+        latest = server_version()
+        if stop.is_set() or not latest or not newer(latest, util.VERSION):
+            return
+        v = _refresh_and_wait(INSTALL_WAIT_S, stop)
         if v:
             util.notify("Updated to {}. Close and reopen Doomsday to use it.".format(v), 8000)
 
     threading.Thread(target=work, name="doomsday-update-check", daemon=True).start()
+    return stop.set
 
 
 # -- the repository's own list -------------------------------------------------------------

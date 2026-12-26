@@ -1,10 +1,12 @@
-"""Options > Check for a new build (ui/updates.py): stops as soon as it knows, and on Cancel."""
+"""ui/updates.py: Options > Check for a new build (stops as soon as it knows, and on Cancel), and the check at launch."""
 
 import gzip
+import threading
 import time
 
 import pytest
 import xbmc
+import xbmcgui
 from dialog_script import DialogScript
 
 from doomsday.kodi import util
@@ -189,3 +191,56 @@ def test_repository_unreadable_waits_for_kodi(check):
 def test_cancel_stops_waiting_without_a_message(check):
     text, took, _ = check(None, installed=[util.VERSION], cancel_after=2, wait=20)
     assert text is None and took < 5
+
+
+# -- the check when Doomsday opens ---------------------------------------------------------------
+
+@pytest.fixture
+def at_launch(monkeypatch):
+    marks = []
+    monkeypatch.setattr(updates, "background_enabled", lambda: True)
+    monkeypatch.setattr(updates, "_last", lambda: 0.0)
+    monkeypatch.setattr(updates, "_mark", lambda: marks.append(1))
+    monkeypatch.setattr(updates, "START_DELAY_S", 0.02)
+    monkeypatch.setattr(updates, "INSTALL_WAIT_S", 5.0)
+    monkeypatch.setattr(updates, "POLL_S", 0.02)
+
+    def join():
+        for t in threading.enumerate():
+            if t.name == "doomsday-update-check":
+                t.join(3)
+                assert not t.is_alive()
+    return marks, join
+
+
+def test_launch_leaves_kodi_alone_without_a_newer_build(at_launch, monkeypatch):
+    marks, join = at_launch
+    for latest in (util.VERSION, "0.0.1", None):
+        monkeypatch.setattr(updates, "server_version", lambda: latest)
+        updates.check_in_background()
+        join()
+    assert marks == [1, 1, 1] and xbmc.builtins == [] and xbmcgui.notifications == []
+
+
+def test_launch_installs_a_newer_build(at_launch, monkeypatch):
+    _, join = at_launch
+    monkeypatch.setattr(updates, "server_version", lambda: "99.0.0")
+    monkeypatch.setattr(updates, "installed_version", lambda: "99.0.0")
+    updates.check_in_background()
+    join()
+    assert xbmc.builtins == ["UpdateAddonRepos"] and "99.0.0" in xbmcgui.notifications[0][1]
+
+
+def test_closing_doomsday_ends_the_launch_check(at_launch, monkeypatch):
+    marks, join = at_launch
+    monkeypatch.setattr(updates, "server_version", lambda: "99.0.0")
+    monkeypatch.setattr(updates, "installed_version", lambda: util.VERSION)   # never lands
+    stop = updates.check_in_background()
+    time.sleep(0.1)
+    stop()
+    join()
+    monkeypatch.setattr(updates, "START_DELAY_S", 5.0)
+    del marks[:], xbmc.builtins[:]
+    updates.check_in_background()()
+    join()
+    assert marks == [] and xbmc.builtins == []

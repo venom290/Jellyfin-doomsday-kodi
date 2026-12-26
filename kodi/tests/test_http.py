@@ -1,5 +1,8 @@
 import re
 import socket
+import threading
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
@@ -38,6 +41,15 @@ def test_header_values_cannot_break_out():
     assert "\r" not in h and "\n" not in h
     assert fields(h)["Device"] == "Living RoomX-Evil: 1"
     assert quote('a"b\nc') == "abc"
+
+
+def test_a_device_name_in_any_script_fits_the_header():
+    c = JellyfinClient("h", None, device_id="d", device_name="Wohnzimmer・リビング 100%", version="1")
+    h = c.auth_header()
+    h.encode("latin-1")   # what http.client does with it
+    assert urllib.parse.unquote(fields(h)["Device"]) == "Wohnzimmer・リビング 100%"
+    c.device_name = "Sam's SHIELD (living room)"
+    assert fields(c.auth_header())["Device"] == "Sam's SHIELD (living room)"
 
 
 def test_normalize_base_and_url():
@@ -116,3 +128,53 @@ def test_unreachable_server_is_status_zero_without_token():
     e = ei.value
     assert e.status == 0 and not e.unauthorized and "no response" in str(e)
     assert SECRET not in str(e) and SECRET not in repr(e)
+
+
+@pytest.mark.parametrize("base", ["http://bad host:1", "http://[::1", "http://h:port", "ftp//x"])
+def test_a_malformed_address_is_an_http_error(base):
+    c = JellyfinClient(base, SECRET, borrowed=True, timeout=1)
+    with pytest.raises(HttpError) as ei:
+        c.get("/Doomsday/api/me")
+    assert ei.value.status == 0 and SECRET not in str(ei.value)
+
+
+def test_a_garbled_answer_is_an_http_error():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen(1)
+
+        def answer():
+            conn, _ = s.accept()
+            conn.recv(4096)
+            conn.sendall(b"nonsense\r\n\r\n")
+            conn.close()
+        t = threading.Thread(target=answer, daemon=True)
+        t.start()
+        c = JellyfinClient("http://127.0.0.1:{}".format(s.getsockname()[1]), SECRET, borrowed=True, timeout=3)
+        with pytest.raises(HttpError) as ei:
+            c.get("/Doomsday/api/me")
+        t.join(3)
+    assert ei.value.status == 0 and SECRET not in str(ei.value)
+
+
+def test_a_redirect_is_followed_for_good(fake_server):
+    """A proxy that sends http to https: a POST through the redirect would arrive as a GET."""
+    class Redirect(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", fake_server.url + self.path)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    proxy = HTTPServer(("127.0.0.1", 0), Redirect)
+    threading.Thread(target=proxy.serve_forever, daemon=True).start()
+    try:
+        c = JellyfinClient("http://127.0.0.1:{}".format(proxy.server_port), fake_server.token, borrowed=True)
+        c.get("/Doomsday/api/me")
+        assert c.base_url == fake_server.url
+        assert c.post("/Doomsday/api/packs/mcu/routes/release/playlist")["Outcome"] == "created"
+    finally:
+        proxy.shutdown()
+        proxy.server_close()

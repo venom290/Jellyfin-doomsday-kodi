@@ -7,7 +7,7 @@ logs a token.
 import platform
 import sys
 import time
-from typing import List
+from typing import List, Optional
 
 import xbmc
 import xbmcaddon
@@ -83,9 +83,19 @@ def report() -> str:
         bad("Nothing to connect with yet")
         return "\n".join(lines)
 
-    s = sessions[0]
+    # Doomsday uses the first sign-in that works, so check them in that order.
+    for i, s in enumerate(sessions):
+        head("Server ({})".format("borrowed from Jellyfin for Kodi" if s.borrowed else "Doomsday's own sign-in"))
+        api = _check_sign_in(s, lines, first_jf4k + i, ok, bad)
+        if api:
+            _check_route(api, s, db, ok, bad, info)
+            break
+    return "\n".join(lines)
+
+
+def _check_sign_in(s: sess.Session, lines: List[str], line: int, ok, bad) -> Optional[DoomsdayApi]:
+    """The server's API if this sign-in works. lines[line] is a borrowed sign-in's line in the report."""
     api = DoomsdayApi(_client(s))
-    head("Server ({})".format("borrowed from Jellyfin for Kodi" if s.borrowed else "Doomsday's own sign-in"))
     try:
         t0 = time.time()
         si = api.system_info()
@@ -93,23 +103,29 @@ def report() -> str:
                                             int((time.time() - t0) * 1000)))
     except HttpError as e:
         bad("Server unreachable at {}: {}".format(s.server, e))
-        return "\n".join(lines)
+        return None
     try:
         me = api.me()
         name = str(me.get("Name") or "")
         if name and s.borrowed and not s.user_name:
             # Jellyfin for Kodi's data.json keeps only the user id: show the name instead.
             s.user_name = name
-            lines[first_jf4k] = OK + signed_in(s)
+            lines[line] = OK + signed_in(s)
         ok("Doomsday plugin answered; signed in as {}".format(name or me.get("UserId")))
     except HttpError as e:
         if e.not_found:
             bad("Doomsday plugin not found on the server (install it from the plugin catalogue)")
         elif e.unauthorized:
-            bad("The server refused the sign-in ({}). Sign in again in Jellyfin for Kodi.".format(e.status))
+            bad("The server refused the sign-in ({}). Sign in again {}.".format(
+                e.status, "in Jellyfin for Kodi" if s.borrowed else "in Doomsday"))
         else:
             bad(str(e))
-        return "\n".join(lines)
+        return None
+    return api
+
+
+def _check_route(api: DoomsdayApi, s: sess.Session, db: str, ok, bad, info) -> None:
+    """The packs on the server, and whether the title up next can be played."""
     try:
         packs = api.packs()
         for p in packs:
@@ -138,7 +154,6 @@ def report() -> str:
                 info("Nothing up next on this route")
     except HttpError as e:
         bad(str(e))
-    return "\n".join(lines)
 
 
 def run() -> None:
