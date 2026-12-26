@@ -2,7 +2,7 @@
 
 import pytest
 
-from doomsday.core.models import NodeState
+from doomsday.core.models import NodeState, SeerrStatus
 from doomsday.ui import actions as A
 
 
@@ -70,3 +70,48 @@ def test_ids_are_distinct():
     all_ids = [A.PLAY, A.PLAY_FROM_START, A.CHOOSE_EPISODE, A.ROUTE_FROM_HERE, A.MARK_WATCHED, A.MARK_UNWATCHED,
                A.OPEN_IN_LIBRARY, A.DETAILS, A.OPTIONS]
     assert len(set(all_ids)) == len(all_ids)
+
+
+# -- server 2.x: seen elsewhere, Seerr -------------------------------------------------------
+
+def seen(status="watched", owned=False):
+    n = node(status)
+    n.marked_watched = True
+    if not owned:
+        n.item_id = None
+    return n
+
+
+def test_missing_title_gets_request_and_seen_elsewhere_from_a_2x_server():
+    acts = A.title_actions(node("missing"), can_mark_seen=True, can_request=True)
+    assert ids(acts) == [A.REQUEST, A.SEEN, A.DETAILS, A.OPTIONS]
+    assert A.labels(acts)[:2] == ["Request in Seerr", "Mark watched (seen elsewhere)"]
+    assert ids(A.title_actions(node("missing"), can_mark_seen=True)) == [A.SEEN, A.DETAILS, A.OPTIONS]
+
+
+def test_a_title_marked_seen_can_be_taken_back_and_not_requested():
+    assert ids(A.title_actions(seen(), can_mark_seen=True, can_request=True)) == [A.UNSEEN, A.DETAILS, A.OPTIONS]
+    assert A.labels(A.title_actions(seen(), can_mark_seen=True))[0] == "Not watched yet"
+
+
+def test_an_owned_title_marked_seen_offers_not_watched_yet_instead_of_mark_unwatched():
+    acts = ids(A.title_actions(seen(owned=True), in_library=True, can_mark_seen=True))
+    assert A.UNSEEN in acts and A.MARK_UNWATCHED not in acts and A.MARK_WATCHED not in acts
+    assert acts[0] == A.PLAY   # it can still be played from the library
+
+
+@pytest.mark.parametrize("state, words", [
+    ("Pending", "waiting for approval"), ("Processing", "approved"), ("Partial", "Request the rest"),
+    ("Available", "next library scan"), ("Blocked", "blocked"), ("NoAccount", "import you into Seerr"),
+    ("Off", "aren't set up"), ("None", "isn't requested yet"), ("Unknown", "couldn't say"),
+])
+def test_seerr_text(state, words):
+    assert words in A.seerr_text("Thor", SeerrStatus(state))
+
+
+def test_seerr_refusal_passes_on_seerrs_message():
+    assert A.seerr_text("Thor", SeerrStatus("Refused", "Quota reached")) == "Quota reached"
+    assert A.seerr_text("Thor", SeerrStatus("Error")) == "Seerr didn't accept the request."
+    assert A.request_label(SeerrStatus("Partial")) == "Request the rest"
+    assert A.request_label(SeerrStatus("None")) == "Request"
+    assert SeerrStatus("Refused").requestable and not SeerrStatus("Pending").requestable

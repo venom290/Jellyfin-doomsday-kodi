@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/tjklint/jellyfin-doomsday/packs/schema.json",
   "title": "Path pack",
-  "description": "A franchise: its titles (nodes, keyed by TMDB id) and the routes through them.",
+  "description": "A franchise: its titles (nodes, keyed by TMDB id, with optional IMDb and TVDB ids) and the routes through them.",
   "type": "object",
   "required": [
     "id",
@@ -27,6 +27,48 @@
     "version": {
       "type": "integer",
       "minimum": 1
+    },
+    "shortName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16,
+      "description": "Short label for buttons and tabs, e.g. \"MCU\". Defaults to the name."
+    },
+    "theme": {
+      "description": "How the franchise looks in the app and on its header button.",
+      "type": "object",
+      "required": [
+        "accent"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "accent": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Accent colour for buttons, progress and the active route, e.g. \"#e62429\"."
+        },
+        "emblem": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]+$",
+          "description": "An emblem in web/public/emblems: add one from game-icons.net with scripts/emblem.sh <artist>/<icon>, then use its name, e.g. \"skull-crack\". Leave it out for Doomsday's mask. No studio logos."
+        }
+      }
+    },
+    "category": {
+      "enum": [
+        "superheroes",
+        "sci-fi",
+        "fantasy",
+        "horror",
+        "other"
+      ],
+      "description": "Which shelf the franchise sits on in the picker and the admin page. Defaults to \"other\"."
+    },
+    "popularity": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Rough popularity from 1 to 100. Within a shelf, more popular franchises are listed first."
     },
     "finale": {
       "description": "An upcoming title the path builds toward. Shown as the last node with a countdown.",
@@ -68,6 +110,10 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9]{10,64}\\.(jpg|png)$",
           "description": "Optional TMDB image file (e.g. \"abc.jpg\") for the finale's background."
+        },
+        "streaming": {
+          "type": "boolean",
+          "description": "Whether the finale releases on a streaming platform rather than theaters."
         }
       }
     },
@@ -92,6 +138,16 @@
           "tmdb": {
             "type": "integer",
             "minimum": 1
+          },
+          "imdb": {
+            "type": "string",
+            "pattern": "^tt[0-9]{7,10}$",
+            "description": "IMDb id, e.g. \"tt0371746\". Matches libraries identified without TMDB."
+          },
+          "tvdb": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "TV only: TheTVDB series id. Matches libraries that use the TVDB provider."
           },
           "type": {
             "enum": [
@@ -145,6 +201,11 @@
           },
           "description": {
             "type": "string"
+          },
+          "tagline": {
+            "type": "string",
+            "maxLength": 24,
+            "description": "The short line under the route's name on its covers, e.g. \"IV, V, II, III, VI\". Defaults to \"As it came out\" for release and \"In story order\" for chronological."
           },
           "keys": {
             "type": "array",

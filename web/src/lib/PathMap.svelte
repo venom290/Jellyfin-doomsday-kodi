@@ -190,6 +190,18 @@
               clip-path="url(#dd-tile)"
             />
             <rect x={-layout.tw / 2} y={-layout.th / 2} width={layout.tw} height={layout.th} rx="5" fill="url(#dd-shade)" />
+          {:else if n.MarkedWatched}
+            <!-- Not in the library but seen elsewhere: the poster in full colour, no lock. -->
+            <image
+              href={lockedPosterUrl(n.Type, n.Tmdb)}
+              x={-layout.tw / 2}
+              y={-layout.th / 2}
+              width={layout.tw}
+              height={layout.th}
+              preserveAspectRatio="xMidYMid slice"
+              clip-path="url(#dd-tile)"
+            />
+            <rect x={-layout.tw / 2} y={-layout.th / 2} width={layout.tw} height={layout.th} rx="5" fill="url(#dd-shade)" />
           {:else}
             <!-- Not in the library: the real poster, drained of colour, under halftone and a lock. -->
             <image

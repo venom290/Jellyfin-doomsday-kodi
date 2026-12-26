@@ -9,13 +9,16 @@ also serves the Kodi repository.
 Then, in Jellyfin: Dashboard -> Plugins -> Repositories, add
 <base-url>jellyfin/manifest.json and install Doomsday from the catalog.
 
-Builds the map (web/, npm) into the plugin, builds the plugin (dotnet, Release),
-runs its tests, and writes jellyfin/doomsday_<version>.zip and
-jellyfin/manifest.json. Needs Node 22+ and the .NET 10 SDK.
+Builds the map (web/, npm) into the plugin, builds the plugin (dotnet, Release)
+for the Jellyfin 12 line (.NET 10), runs its tests, and writes
+jellyfin/doomsday_<version>.zip and jellyfin/manifest.json. Needs Node 22+ and
+the .NET 10 SDK.
 
-Versions are <upstream version>.<build>: 1.0.1.1, 1.0.1.2, ... The plugin keeps
-upstream's id, so a build here replaces the upstream release it is based on
-(1.0.1.0), while a newer upstream release (1.0.2.0) would still count as newer.
+Upstream releases X.Y.Z (its newest git tag; fetch the upstream remote's tags)
+as one build per Jellyfin line, versioned X.Y.Z.<line>: 2.4.2.12 for 12.x.
+Builds here are X.Y.Z.<line * 1000 + build>: 2.4.2.12001, 2.4.2.12002, ...
+The plugin keeps upstream's id, so a build here replaces the upstream release
+it is based on, while a newer upstream release (2.4.3.12) still counts as newer.
 """
 
 import argparse
@@ -35,7 +38,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 KODI = os.path.abspath(os.path.join(HERE, ".."))
 ROOT = os.path.abspath(os.path.join(KODI, ".."))
 PROJECT = os.path.join(ROOT, "src", "Jellyfin.Plugin.Doomsday")
-DLL = os.path.join(PROJECT, "bin", "Release", "net10.0", "Jellyfin.Plugin.Doomsday.dll")
+TFM = "net10.0"  # the Jellyfin 12 line; upstream also builds net9.0 (10.11) and net8.0 (10.10)
+DLL = os.path.join(PROJECT, "bin", "Release", TFM, "Jellyfin.Plugin.Doomsday.dll")
 FOLDER = "jellyfin"
 KEEP = 3  # versions kept in the manifest (and their zips), for rollback
 
@@ -53,22 +57,38 @@ def upstream_manifest_module():
 
 
 def base_version() -> str:
-    """1.0.1 from the project's <AssemblyVersion>1.0.1.0</AssemblyVersion>."""
-    with open(os.path.join(PROJECT, "Jellyfin.Plugin.Doomsday.csproj"), encoding="utf-8") as f:
-        m = re.search(r"<AssemblyVersion>(\d+)\.(\d+)\.(\d+)", f.read())
+    """2.4.2 from upstream's newest release tag in this checkout (v2.4.2). Upstream keeps the
+    project's <AssemblyVersion> at 2.0.0.0 and sets the real version from the tag at release."""
+    tag = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*.[0-9]*.[0-9]*", cwd=ROOT,
+              capture=True, check=False).stdout.strip()
+    m = re.match(r"^v(\d+\.\d+\.\d+)$", tag)
     if not m:
-        sys.exit("no <AssemblyVersion> in the plugin project")
-    return ".".join(m.groups())
+        sys.exit("no upstream release tag (vX.Y.Z) here: run `git fetch upstream --tags`, or pass --version")
+    return m.group(1)
 
 
-def next_version(manifest: list, guid: str, base: str) -> str:
-    builds = [0]
+def jellyfin_line() -> tuple:
+    """(12, "12.4.0.0"): the line .NET 10 builds for, and the Jellyfin version it's built against."""
+    with open(os.path.join(PROJECT, "Jellyfin.Plugin.Doomsday.csproj"), encoding="utf-8") as f:
+        text = f.read()
+    m = re.search(r"'\$\(TargetFramework\)' == '{}'\">\s*<JellyfinLine>(\d+)</JellyfinLine>\s*"
+                  r"<JellyfinVersion>(\d+\.\d+\.\d+)</JellyfinVersion>".format(TFM), text)
+    if not m:
+        sys.exit("no JellyfinLine/JellyfinVersion for {} in the plugin project".format(TFM))
+    return int(m.group(1)), m.group(2) + ".0"
+
+
+def next_version(manifest: list, guid: str, base: str, line: int) -> str:
+    """base.<line * 1000 + n>, one more than the last build of this base and line."""
+    first = line * 1000
+    builds = [first]
     for plugin in manifest:
         if plugin.get("guid") != guid:
             continue
         for v in plugin.get("versions", []):
             parts = v.get("version", "").split(".")
-            if len(parts) == 4 and ".".join(parts[:3]) == base and parts[3].isdigit():
+            if len(parts) == 4 and ".".join(parts[:3]) == base and parts[3].isdigit() \
+                    and first <= int(parts[3]) < first + 1000:
                 builds.append(int(parts[3]))
     return "{}.{}".format(base, max(builds) + 1)
 
@@ -82,9 +102,10 @@ def build(version: str, skip_tests: bool) -> str:
     web = os.path.join(ROOT, "web")
     run(["npm", "ci", "--no-audit", "--no-fund"], web)
     run(["npm", "run", "build"], web)
-    run(["dotnet", "build", "-c", "Release", "-p:AssemblyVersion=" + version, "-p:FileVersion=" + version], ROOT)
+    run(["dotnet", "build", "-c", "Release", "-f", TFM, "-p:AssemblyVersion=" + version,
+         "-p:FileVersion=" + version], ROOT)
     if not skip_tests:
-        run(["dotnet", "test", "-c", "Release", "--no-build"], ROOT)
+        run(["dotnet", "test", "-c", "Release", "-f", TFM, "--no-build"], ROOT)
     return DLL
 
 
@@ -123,7 +144,7 @@ def main() -> None:
     ap.add_argument("--remote", default="", help="git URL to push to (default: this repository's origin)")
     ap.add_argument("--branch", required=True, help="branch that is served (e.g. gh-pages)")
     ap.add_argument("--base-url", required=True, help="URL that branch is served from")
-    ap.add_argument("--version", help="plugin version, four parts (default: next <upstream>.<build>)")
+    ap.add_argument("--version", help="plugin version, four parts (default: next <upstream>.<line * 1000 + build>)")
     ap.add_argument("--changelog", default="", help="text shown for this version in Jellyfin's catalog")
     ap.add_argument("--skip-tests", action="store_true")
     ap.add_argument("--index-only", action="store_true", help="only refresh the index pages, no new build")
@@ -151,9 +172,10 @@ def main() -> None:
                         "updated the plugin repository pages")
         return
 
-    version = args.version or next_version(manifest, meta.GUID, base_version())
+    line, target_abi = jellyfin_line()
+    version = args.version or next_version(manifest, meta.GUID, base_version(), line)
     if not re.match(r"^\d+\.\d+\.\d+\.\d+$", version):
-        sys.exit("--version needs four parts, like 1.0.1.1")
+        sys.exit("--version needs four parts, like 2.4.2.12001")
     t0 = time.time()
     dll = build(version, args.skip_tests)
 
@@ -179,9 +201,9 @@ def main() -> None:
     versions = [v for v in plugin["versions"] if v.get("version") != version]
     versions.insert(0, {
         "version": version,
-        "changelog": args.changelog or "Doomsday {} built from Jellyfin-doomsday-kodi ({}).".format(
-            base_version(), commit),
-        "targetAbi": meta.TARGET_ABI,
+        "changelog": args.changelog or "Doomsday {} for Jellyfin {}.x, built from Jellyfin-doomsday-kodi ({}).".format(
+            ".".join(version.split(".")[:3]), line, commit),
+        "targetAbi": target_abi,
         "sourceUrl": base_url + FOLDER + "/" + zip_name,
         "checksum": checksum,
         "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

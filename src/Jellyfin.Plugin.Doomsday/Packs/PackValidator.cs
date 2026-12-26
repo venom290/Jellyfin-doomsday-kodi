@@ -1,7 +1,7 @@
 namespace Jellyfin.Plugin.Doomsday.Packs;
 
-/// <summary>Checks the rules JSON Schema can't express: unique keys and routes that only use known keys.</summary>
-public static class PackValidator
+/// <summary>Checks a pack's rules: unique keys, well-formed ids, and routes that only use known keys.</summary>
+public static partial class PackValidator
 {
     /// <summary>Returns every problem found; empty means the pack is valid.</summary>
     /// <param name="pack">The pack to check.</param>
@@ -11,6 +11,16 @@ public static class PackValidator
         ArgumentNullException.ThrowIfNull(pack);
         var errors = new List<string>();
         var keys = new HashSet<string>(StringComparer.Ordinal);
+
+        if (pack.Category is not null && !PackCategories.IsKnown(pack.Category))
+        {
+            errors.Add($"unknown category '{pack.Category}' (expected one of: {string.Join(", ", PackCategories.Ids)})");
+        }
+
+        if (pack.Popularity is < 0 or > 100)
+        {
+            errors.Add($"popularity {pack.Popularity} is outside 0 to 100");
+        }
 
         foreach (var node in pack.Nodes)
         {
@@ -27,6 +37,25 @@ public static class PackValidator
             if (node.Seasons is not null && node.Type != NodeType.Tv)
             {
                 errors.Add($"node '{node.Key}' lists seasons but is not tv");
+            }
+
+            if (node.Imdb is not null && !ImdbId().IsMatch(node.Imdb))
+            {
+                errors.Add($"node '{node.Key}' has an invalid IMDb id '{node.Imdb}' (expected tt followed by digits)");
+            }
+
+            if (node.Tvdb is not null && (node.Type != NodeType.Tv || node.Tvdb <= 0))
+            {
+                errors.Add($"node '{node.Key}' has a TVDB id but is not tv");
+            }
+        }
+
+        // Seasons of one show share its ids; disagreeing ids mean one of them is wrong.
+        foreach (var show in pack.Nodes.GroupBy(n => (n.Type, n.Tmdb)).Where(g => g.Count() > 1))
+        {
+            if (show.Select(n => n.Imdb).Distinct().Count() > 1 || show.Select(n => n.Tvdb).Distinct().Count() > 1)
+            {
+                errors.Add($"TMDB {show.Key.Type} {show.Key.Tmdb} has different IMDb or TVDB ids across its nodes");
             }
         }
 
@@ -73,6 +102,11 @@ public static class PackValidator
 
         foreach (var (routeId, route) in pack.Routes)
         {
+            if (routeId == Paths.CustomRoutes.RouteId)
+            {
+                errors.Add($"route id '{routeId}' is kept for each person's own order");
+            }
+
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var key in route.Keys)
             {
@@ -88,6 +122,25 @@ public static class PackValidator
             }
         }
 
+        if (pack.Theme is { } theme)
+        {
+            if (!AccentColor().IsMatch(theme.Accent ?? string.Empty))
+            {
+                errors.Add($"theme accent '{theme.Accent}' isn't a colour like #e62429");
+            }
+
+            if (!PackTheme.EmblemExists(theme.Emblem))
+            {
+                errors.Add($"theme emblem '{theme.Emblem}' isn't in web/public/emblems; add one with scripts/emblem.sh");
+            }
+        }
+
         return errors;
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex("^#[0-9a-fA-F]{6}$")]
+    private static partial System.Text.RegularExpressions.Regex AccentColor();
+
+    [System.Text.RegularExpressions.GeneratedRegex("^tt[0-9]{7,10}$")]
+    private static partial System.Text.RegularExpressions.Regex ImdbId();
 }

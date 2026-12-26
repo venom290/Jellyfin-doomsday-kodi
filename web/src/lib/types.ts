@@ -8,6 +8,29 @@ export interface RouteSummary {
   Name: string;
   Description?: string;
   Count: number;
+  /** The user's own order rather than one of the pack's (route id "mine"). */
+  Custom?: boolean;
+  /** For a custom order, the pack route it started from. */
+  Base?: string;
+}
+
+/** A title in a pack, for the order editor. */
+export interface PackTitle {
+  Key: string;
+  Title: string;
+  Year: number;
+  Type: NodeType;
+  Tmdb: number;
+  Group?: string;
+  Seasons?: number[];
+}
+
+export interface PackTitles {
+  Titles: PackTitle[];
+  /** Each of the pack's routes as keys in order, by route id. */
+  Routes: Record<string, string[]>;
+  /** The user's own order, if they made one. */
+  Mine?: string[];
 }
 
 export interface Finale {
@@ -17,11 +40,25 @@ export interface Finale {
   ReleaseDate: string; // yyyy-mm-dd
   /** Curated TMDB image file for the background. */
   Backdrop?: string;
+  Streaming?: boolean;
+}
+
+export interface PackTheme {
+  /** "#rrggbb" */
+  Accent: string;
+  /** Emblem file name in web/public/emblems, e.g. "mask". */
+  Emblem: string;
 }
 
 export interface PackSummary {
   Id: string;
   Name: string;
+  ShortName: string;
+  Theme: PackTheme;
+  /** Distinct movies and shows in the pack. */
+  Titles: number;
+  /** Heading of the shelf it sits on, e.g. "Superheroes". Packs arrive in shelf order. */
+  Category: string;
   Routes: RouteSummary[];
   Finale?: Finale;
 }
@@ -37,9 +74,31 @@ export interface NodeState {
   Status: NodeStatus;
   ItemId?: string;
   Episodes?: { Watched: number; Owned: number };
+  /** Watched only because the person marked it by hand (seen outside Jellyfin). */
+  MarkedWatched?: boolean;
   Art?: { Backdrop: boolean; Logo: boolean };
   /** Characters who first appear in this title (curated in the pack). */
   Introduces?: Character[];
+}
+
+/** Where a missing title stands in Seerr for the signed-in user. */
+export type SeerrState =
+  | 'Off'
+  | 'NoAccount'
+  | 'Unknown'
+  | 'None'
+  | 'Pending'
+  | 'Processing'
+  | 'Partial'
+  | 'Available'
+  | 'Blocked'
+  | 'Refused'
+  | 'Error';
+
+export interface SeerrStatus {
+  State: SeerrState;
+  /** Seerr's own message, when it said no or couldn't be reached. */
+  Message?: string;
 }
 
 export interface Character {
@@ -74,4 +133,11 @@ export interface Session {
   userId?: string;
   userName?: string;
   source: 'jellyfin-app' | 'web-client' | 'saved' | 'quick-connect' | 'password';
+}
+
+export interface FranchiseChoice {
+  /** Pack ids the user chose; absent until they choose. */
+  Chosen?: string[] | null;
+  /** Owned title counts by pack id. */
+  Owned: Record<string, number>;
 }

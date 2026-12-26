@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <!-- One build per Jellyfin line: 12.x runs .NET 10, 10.11 runs .NET 9, 10.10 runs .NET 8. -->
+    <TargetFrameworks>net10.0;net9.0;net8.0</TargetFrameworks>
     <RootNamespace>Jellyfin.Plugin.Doomsday</RootNamespace>
-    <AssemblyVersion>1.0.1.0</AssemblyVersion>
-    <FileVersion>1.0.1.0</FileVersion>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <FileVersion>2.0.0.0</FileVersion>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -12,10 +13,35 @@
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
 
+  <!-- Build against the oldest release of each line, so the plugin loads on all of them. -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <JellyfinLine>12</JellyfinLine>
+    <JellyfinVersion>12.4.0</JellyfinVersion>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net9.0'">
+    <JellyfinLine>11</JellyfinLine>
+    <JellyfinVersion>10.11.0</JellyfinVersion>
+    <DefineConstants>$(DefineConstants);JELLYFIN_10;JELLYFIN_10_11</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
+    <JellyfinLine>10</JellyfinLine>
+    <JellyfinVersion>10.10.0</JellyfinVersion>
+    <DefineConstants>$(DefineConstants);JELLYFIN_10;JELLYFIN_10_10</DefineConstants>
+  </PropertyGroup>
+
+  <!--
+    Releases pass -p:PluginVersion=X.Y.Z, and each build is versioned X.Y.Z.<line> (10, 11 or 12).
+    Jellyfin installs the highest version whose targetAbi it meets, so a server always gets its own line's build.
+  -->
+  <PropertyGroup Condition="'$(PluginVersion)' != ''">
+    <AssemblyVersion>$(PluginVersion).$(JellyfinLine)</AssemblyVersion>
+    <FileVersion>$(PluginVersion).$(JellyfinLine)</FileVersion>
+  </PropertyGroup>
+
   <ItemGroup>
     <!-- Provided by the server at runtime; never copied into the release zip. -->
-    <PackageReference Include="Jellyfin.Controller" Version="12.4.0" ExcludeAssets="runtime" />
-    <PackageReference Include="Jellyfin.Model" Version="12.4.0" ExcludeAssets="runtime" />
+    <PackageReference Include="Jellyfin.Controller" Version="$(JellyfinVersion)" ExcludeAssets="runtime" />
+    <PackageReference Include="Jellyfin.Model" Version="$(JellyfinVersion)" ExcludeAssets="runtime" />
   </ItemGroup>
 
   <ItemGroup>
@@ -24,6 +50,8 @@
     <EmbeddedResource Include="Integrations\header.js" LogicalName="integrations/header.js" />
     <!-- Web app files, served by DoomsdayController under /Doomsday/. -->
     <EmbeddedResource Include="Web\**\*" LogicalName="web/$([System.String]::Copy('%(RecursiveDir)').Replace('\','/'))%(Filename)%(Extension)" />
+    <!-- Route covers for playlists (square) and collections (poster); see docs/brand/cover.html. -->
+    <EmbeddedResource Include="Covers\*.jpg" LogicalName="covers/%(Filename)%(Extension)" />
     <!-- Path packs live at the repo root so contributors can find them. -->
     <EmbeddedResource Include="..\..\packs\*.json" Exclude="..\..\packs\schema.json" LogicalName="packs/%(Filename)%(Extension)" />
   </ItemGroup>

@@ -1,6 +1,7 @@
 using Jellyfin.Data.Enums;
-using Jellyfin.Database.Implementations.Entities;
+using Jellyfin.Plugin.Doomsday.Covers;
 using Jellyfin.Plugin.Doomsday.Packs;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Playlists;
 using MediaBrowser.Model.Playlists;
 using Microsoft.Extensions.Logging;
@@ -9,20 +10,27 @@ namespace Jellyfin.Plugin.Doomsday.Paths;
 
 /// <summary>
 /// Turns a route into a native Jellyfin playlist, so the watch order works on every client
-/// (TVs, phones), not just in the map. Private to the user, rebuilt in full on each sync.
+/// (TVs, phones), not just in the map. Private to the user, rebuilt in full on each sync, with the
+/// route's cover.
 /// </summary>
 public sealed class PlaylistService
 {
     private readonly IPlaylistManager _playlistManager;
     private readonly PathStateService _paths;
     private readonly PackRegistry _packs;
+    private readonly ILibraryManager _libraryManager;
+    private readonly RouteCovers _covers;
+    private readonly CustomRoutes _custom;
     private readonly ILogger<PlaylistService> _logger;
 
-    public PlaylistService(IPlaylistManager playlistManager, PathStateService paths, PackRegistry packs, ILogger<PlaylistService> logger)
+    public PlaylistService(IPlaylistManager playlistManager, PathStateService paths, PackRegistry packs, ILibraryManager libraryManager, RouteCovers covers, CustomRoutes custom, ILogger<PlaylistService> logger)
     {
+        _custom = custom;
         _playlistManager = playlistManager;
         _paths = paths;
         _packs = packs;
+        _libraryManager = libraryManager;
+        _covers = covers;
         _logger = logger;
     }
 
@@ -45,11 +53,11 @@ public sealed class PlaylistService
     /// <param name="packId">Pack id.</param>
     /// <param name="routeId">Route id.</param>
     /// <returns>The result, or null if the pack or route doesn't exist.</returns>
-    public async Task<PlaylistSyncResult?> SyncAsync(User user, string packId, string routeId)
+    public async Task<PlaylistSyncResult?> SyncAsync(JellyfinUser user, string packId, string routeId)
     {
         ArgumentNullException.ThrowIfNull(user);
         var pack = _packs.Get(packId);
-        if (pack is null || !pack.Routes.TryGetValue(routeId, out var route))
+        if (pack is null || _paths.FindRoute(user.Id, pack, routeId) is not { } route)
         {
             return null;
         }
@@ -64,51 +72,59 @@ public sealed class PlaylistService
         var existing = _playlistManager.GetPlaylists(user.Id)
             .FirstOrDefault(p => p.OwnerUserId == user.Id && string.Equals(p.Name, name, StringComparison.Ordinal));
 
-        if (existing is not null)
+        var outcome = PlaylistSyncOutcome.Updated;
+        var playlistId = existing?.Id ?? Guid.Empty;
+        if (existing is null)
         {
-            await _playlistManager.UpdatePlaylist(new PlaylistUpdateRequest
+            // Made empty, so the cover goes on before Jellyfin has items to build a collage from.
+            var created = await _playlistManager.CreatePlaylist(new PlaylistCreationRequest
             {
-                Id = existing.Id,
+                Name = name,
+                ItemIdList = [],
+                MediaType = MediaType.Video,
                 UserId = user.Id,
-                Ids = ids,
+                Public = false,
             }).ConfigureAwait(false);
-            _logger.LogInformation("Updated playlist {Name} for {User} with {Count} items", name, user.Username, ids.Count);
-            return new PlaylistSyncResult(existing.Id, name, ids.Count, PlaylistSyncOutcome.Updated);
+            playlistId = Guid.Parse(created.Id);
+            outcome = PlaylistSyncOutcome.Created;
         }
 
-        var created = await _playlistManager.CreatePlaylist(new PlaylistCreationRequest
+        // Cover first: the refresh UpdatePlaylist queues then finds it in place and leaves it alone.
+        if (_libraryManager.GetItemById(playlistId) is { } playlist)
         {
-            Name = name,
-            ItemIdList = ids,
-            MediaType = MediaType.Video,
+            var coverRoute = routeId == CustomRoutes.RouteId ? _custom.Get(user.Id, packId)?.Base ?? routeId : routeId;
+            await _covers.ApplyOnceAsync(playlist, packId, coverRoute, CoverShape.Square, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        await _playlistManager.UpdatePlaylist(new PlaylistUpdateRequest
+        {
+            Id = playlistId,
             UserId = user.Id,
-            Public = false,
+            Ids = ids,
         }).ConfigureAwait(false);
-        _logger.LogInformation("Created playlist {Name} for {User} with {Count} items", name, user.Username, ids.Count);
-        return new PlaylistSyncResult(Guid.Parse(created.Id), name, ids.Count, PlaylistSyncOutcome.Created);
+
+        _logger.LogInformation("{Outcome} playlist {Name} for {User} with {Count} items", outcome, name, user.Username, ids.Count);
+        return new PlaylistSyncResult(playlistId, name, ids.Count, outcome);
     }
 }
 
-/// <summary>What a playlist sync did.</summary>
-[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<PlaylistSyncOutcome>))]
+/// <summary>What a playlist or collection sync did.</summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(CamelCaseEnumConverter<PlaylistSyncOutcome>))]
 public enum PlaylistSyncOutcome
 {
-    /// <summary>A new playlist was made.</summary>
-    [System.Text.Json.Serialization.JsonStringEnumMemberName("created")]
+    /// <summary>A new playlist or collection was made.</summary>
     Created,
 
-    /// <summary>The existing playlist's items were replaced.</summary>
-    [System.Text.Json.Serialization.JsonStringEnumMemberName("updated")]
+    /// <summary>The existing playlist's or collection's items were replaced.</summary>
     Updated,
 
-    /// <summary>The user owns nothing on this route yet, so no playlist was made.</summary>
-    [System.Text.Json.Serialization.JsonStringEnumMemberName("nothingOwned")]
+    /// <summary>The user owns nothing on this route yet, so nothing was made.</summary>
     NothingOwned,
 }
 
-/// <summary>Result of syncing a route's playlist.</summary>
-/// <param name="PlaylistId">The playlist, if there is one.</param>
-/// <param name="Name">Playlist name.</param>
+/// <summary>Result of syncing a route's playlist or collection.</summary>
+/// <param name="PlaylistId">The playlist or collection, if there is one.</param>
+/// <param name="Name">Its name.</param>
 /// <param name="ItemCount">Items in it.</param>
 /// <param name="Outcome">What happened.</param>
-public sealed record PlaylistSyncResult(Guid? PlaylistId, string Name, int ItemCount, PlaylistSyncOutcome Outcome);
+public sealed record PlaylistSyncResult(Guid? PlaylistId, string Name, int ItemCount, [property: System.Text.Json.Serialization.JsonConverter(typeof(CamelCaseEnumConverter<PlaylistSyncOutcome>))] PlaylistSyncOutcome Outcome);

@@ -1,0 +1,60 @@
+name: site
+
+# Builds the website (site/build.sh) and publishes it to the gh-pages branch, which GitHub Pages
+# serves at https://tjklint.com/jellyfin-doomsday/. The release workflow keeps manifest.json
+# on the same branch, so this leaves that file alone.
+on:
+  push:
+    branches: [main]
+    paths: [packs/**, site/**, web/public/emblems/**, docs/media/**, docs/brand/*.woff2, .github/workflows/site.yml]
+  pull_request:
+    paths: [packs/**, site/**, .github/workflows/site.yml]
+  workflow_dispatch:
+  # Daily, so "Coming next" turns into "Out now" on release day. The build is deterministic,
+  # so a day with nothing new pushes nothing.
+  schedule:
+    - cron: "17 6 * * *"
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  site:
+    # Upstream's own: in this repository gh-pages serves the Kodi repository and our plugin
+    # build (kodi/tools/publish_repo.py, publish_plugin.py), which this job would overwrite.
+    if: github.repository == 'tjklint/jellyfin-doomsday'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # build.py dates each page from its pack's last commit
+
+      - name: Build
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          site/build.sh _site
+
+      - name: Publish to gh-pages
+        if: github.event_name != 'pull_request'
+        run: |
+          git fetch origin gh-pages
+          git worktree add pages origin/gh-pages
+          # Replace everything but the plugin manifest.
+          find pages -mindepth 1 -maxdepth 1 ! -name .git ! -name manifest.json -exec rm -rf {} +
+          cp -a _site/. pages/
+          cd pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && { echo "site already up to date"; exit 0; }
+          git commit -m "chore(site): build from ${GITHUB_SHA::7}"
+          # A release may have just pushed manifest.json; site files and the manifest never overlap.
+          for try in 1 2 3; do
+            git push origin HEAD:gh-pages && exit 0
+            git pull --rebase origin gh-pages
+          done
+          exit 1

@@ -90,6 +90,14 @@ def _fake_server_session():
             self._record()
             super().do_POST()
 
+        def do_PUT(self):
+            self._record()
+            super().do_PUT()
+
+        def do_DELETE(self):
+            self._record()
+            super().do_DELETE()
+
     Recording.lib = lib
     Recording.token = "test-token-7f3a9c"
     Recording.seen = seen
@@ -114,5 +122,11 @@ def fake_server(_fake_server_session):
     h.qc.clear()
     h.no_plugin = False
     h.qc_polls = 2
+    h.lib.seen.clear()
+    h.lib.requests.clear()
+    h.lib.seerr = False
     yield _fake_server_session
     h.no_plugin = False
+    h.lib.seen.clear()
+    h.lib.requests.clear()
+    h.lib.seerr = False
