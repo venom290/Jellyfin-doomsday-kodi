@@ -1,8 +1,8 @@
 """The home screen: one generated WindowXML per route (kodi/CONTRACT.md).
 
 bind.py computes every property; this window applies them (only what changed),
-keeps posters and road strips near the focus, runs the countdown, and answers
-the remote. Construct with
+loads the artwork further down the page while the remote rests, runs the
+countdown, and answers the remote. Construct with
     HomeWindow("script-doomsday-home-<route>.xml", util.ADDON_PATH, "Default", "1080i")
 then call setup(HomeContext(...)) before doModal(). After doModal returns,
 `result` says why it closed and shutdown() stops its threads.
@@ -43,6 +43,15 @@ PREV_CHAPTER = (ACTION_PAGE_UP, ACTION_CHANNEL_UP, ACTION_PLAYER_REWIND)
 NEXT_CHAPTER = (ACTION_PAGE_DOWN, ACTION_CHANNEL_DOWN, ACTION_PLAYER_FORWARD)
 MAX_TABS = 8
 REFRESH_AFTER_PLAYBACK = (3, 10)   # seconds after playback stops
+S_JUMP = "down_to_current"         # setting: Down from the route tabs jumps to the up-next title
+
+# The skin shows only the rows near the focus, and a row's textures load on
+# Kodi's render thread when it first shows. Loading the others while the remote
+# rests (_ahead_loop) keeps scrolling smooth.
+FIRST_LOAD_S = 1.5       # after the window opens: let the hero's animation finish
+SETTLE_S = 0.5           # no focus change for this long
+ROW_LOAD_S = 0.08        # per row: a few frames
+IDLE_S = 5.0             # nothing left to load
 
 # Results (HomeWindow.result)
 CLOSED = "closed"
@@ -98,6 +107,17 @@ class HomeContext:
     focus_tab: bool = False       # opened from a route tab: focus that tab, not the hero
 
 
+class _Settings(xbmc.Monitor):
+    """Calls back when the add-on's settings were changed."""
+
+    def __init__(self, on_change: Callable[[], None]):
+        super().__init__()
+        self._on_change = on_change
+
+    def onSettingsChanged(self) -> None:
+        self._on_change()
+
+
 class HomeWindow(xbmcgui.WindowXML):
 
     def setup(self, ctx: HomeContext) -> None:
@@ -107,13 +127,16 @@ class HomeWindow(xbmcgui.WindowXML):
         self._lock = threading.RLock()          # guards _full/_applied/_progress/_faces
         self._fetch_lock = threading.Lock()     # one route fetch at a time
         self._stop = threading.Event()
-        self._monitor = xbmc.Monitor()
+        self._monitor = _Settings(self._settings_changed)
         self._threads = []                      # type: List[threading.Thread]
         self._full = {}                         # type: Dict[str, str]
         self._applied = {}                      # type: Dict[str, str]
         self._progress = {}                     # type: Dict[int, int]
         self._faces = {}                        # type: Dict[int, List[bind.Face]]
-        self._focus_idx = 0
+        self._rows = bind.page_rows(ctx.layout)
+        self._row = 0                           # the focused row
+        self._loaded = set(bind.near_rows(self._rows, 0))    # rows shown before: textures loaded
+        self._moved = threading.Event()         # the focus moved (wakes _ahead_loop)
         self._user_focus = 0                    # focus the user (or we) chose; Kodi's init-time focus doesn't count
         self._inited = False
         self._pl_busy = False
@@ -131,6 +154,7 @@ class HomeWindow(xbmcgui.WindowXML):
         self._inited = True
         self._apply_model(self._model(self.state))
         self._default_focus()
+        self._spawn(self._ahead_loop, "ahead")
         if self.state.finale:
             self._spawn(self._tick_loop, "countdown")
 
@@ -139,6 +163,7 @@ class HomeWindow(xbmcgui.WindowXML):
         the middle of a request finish it on their own; nothing is applied
         after this."""
         self._stop.set()
+        self._moved.set()
         end = time.time() + wait
         for t in self._threads:
             if t is not threading.current_thread():
@@ -148,6 +173,7 @@ class HomeWindow(xbmcgui.WindowXML):
     def _close(self, result=(CLOSED,)) -> None:
         self.result = result
         self._stop.set()
+        self._moved.set()
         self.close()
 
     def _spawn(self, fn: Callable[[], None], name: str) -> None:
@@ -176,7 +202,12 @@ class HomeWindow(xbmcgui.WindowXML):
     def _model(self, state: PathState) -> bind.HomeModel:
         c = self.ctx
         return bind.home(state, c.layout, c.manifest, c.app.api, user=c.user, now=time.time(),
-                         playlist=self._playlist_props(state))
+                         playlist=self._playlist_props(state), jump=util.setting_on(S_JUMP))
+
+    def _settings_changed(self) -> None:
+        """Down from the tabs follows its setting at once, not from the next visit."""
+        if self._inited and not self._stop.is_set():
+            self._update({ids.NEXT_STOP: bind.jump_target(self.state, self.ctx.layout, util.setting_on(S_JUMP))})
 
     def _set(self, changed: Dict[str, str]) -> None:
         """Set properties (lock held). dd.ready goes last so the loading overlay
@@ -193,8 +224,7 @@ class HomeWindow(xbmcgui.WindowXML):
     def _apply_model(self, model: bind.HomeModel) -> None:
         with self._lock:
             self._full = dict(model.props)
-            target = bind.virtualize(self._full, self.ctx.layout, self._focus_idx)
-            self._set(bind.diff(self._applied, target))
+            self._set(bind.diff(self._applied, self._full))
             self._apply_progress(model.progress)
             self._apply_faces(model.faces)
 
@@ -240,6 +270,9 @@ class HomeWindow(xbmcgui.WindowXML):
                 # Properties normally survive a re-init; if they didn't, set them all again.
                 applied, self._applied = self._applied, {}
                 self._set(applied)
+            # A fullscreen video freed this window's textures.
+            self._loaded = set(bind.near_rows(self._rows, self._row))
+            self._moved.set()
             progress, self._progress = self._progress, {}
             self._apply_progress(progress)
             faces, self._faces = self._faces, {}
@@ -258,7 +291,7 @@ class HomeWindow(xbmcgui.WindowXML):
         if target and self._focused() != target and self._focus_survives(target):
             self._focus(target, tries=5)
 
-    # -- focus and virtualization ------------------------------------------------------
+    # -- focus, and loading ahead -------------------------------------------------------
 
     def _focused(self) -> int:
         try:
@@ -288,15 +321,37 @@ class HomeWindow(xbmcgui.WindowXML):
         return ok
 
     def _follow_focus(self, control_id: int) -> None:
+        # Runs on every move, also with the key held: no Kodi calls here, each
+        # would wait for the frame being drawn.
         if not control_id:
             return
-        idx = bind.focus_index(control_id, self.ctx.layout)
-        with self._lock:
-            if idx == self._focus_idx:
-                return
-            self._focus_idx = idx
-            target = bind.virtualize(self._full, self.ctx.layout, idx)
-            self._set(bind.diff(self._applied, target))
+        row = bind.row_of(control_id, self._rows)
+        if row != self._row:
+            self._row = row
+            self._loaded.update(bind.near_rows(self._rows, row))
+            self._moved.set()
+
+    def _next_to_load(self) -> int:
+        """The nearest row that hasn't been shown yet, those below first; -1 when all have."""
+        todo = [i for i in range(len(self._rows)) if i not in self._loaded]
+        return min(todo, key=lambda i: (abs(i - self._row), i < self._row)) if todo else -1
+
+    def _ahead_loop(self) -> None:
+        """While the focus rests, switch the other rows on one after the other,
+        out of sight, so that their textures are loaded before they are needed."""
+        pause = FIRST_LOAD_S
+        while not self._stop.is_set() and not self._monitor.abortRequested():
+            if self._moved.wait(pause):
+                self._moved.clear()
+                pause = SETTLE_S
+                continue
+            if xbmc.getCondVisibility("VideoPlayer.IsFullscreen"):
+                pause = SETTLE_S
+                continue
+            row = self._next_to_load()
+            self._loaded.add(row)
+            self._update({ids.LOAD: str(row) if row >= 0 else ""})
+            pause = ROW_LOAD_S if row >= 0 else IDLE_S
 
     def onFocus(self, control_id: int) -> None:
         self._follow_focus(control_id)
@@ -743,15 +798,20 @@ class HomeWindow(xbmcgui.WindowXML):
                 return
             if xbmc.getCondVisibility("VideoPlayer.IsFullscreen"):
                 continue
-            self._tick(time.time())
+            now = time.time()
+            self._tick(now)
+            if bind.countdown_over(self.state.finale, now):
+                return  # OUT NOW: nothing on the page changes any more
 
     def _tick(self, now: float) -> None:
-        cd = bind.countdown(self.state.finale, self.ctx.manifest, now)
+        self._update(bind.countdown(self.state.finale, self.ctx.manifest, now))
+
+    def _update(self, props: Dict[str, str]) -> None:
         with self._lock:
             if self._stop.is_set():
                 return
-            self._full.update(cd)
-            self._set({k: v for k, v in cd.items() if self._applied.get(k) != v})
+            self._full.update(props)
+            self._set({k: v for k, v in props.items() if self._applied.get(k) != v})
 
     # -- playlist ----------------------------------------------------------------------
 
@@ -760,10 +820,7 @@ class HomeWindow(xbmcgui.WindowXML):
                                    error=self._pl_error)
 
     def _show_playlist(self) -> None:
-        props = self._playlist_props(self.state)
-        with self._lock:
-            self._full.update(props)
-            self._set({k: v for k, v in props.items() if self._applied.get(k) != v})
+        self._update(self._playlist_props(self.state))
 
     def _sync_playlist(self) -> None:
         if self._pl_busy:

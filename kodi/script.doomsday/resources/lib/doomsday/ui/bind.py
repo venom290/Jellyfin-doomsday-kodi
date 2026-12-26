@@ -18,7 +18,7 @@ to a label.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..core import countdown as cdown
 from ..core import logic
@@ -27,8 +27,8 @@ from . import ids
 
 Props = Dict[str, str]
 
-VIRTUAL_RADIUS = 8      # stops within this many rows of the focused stop get their poster and road
-SCENE_AHEAD = 3         # a chapter header is about three rows tall
+SCREEN_H = 1080
+LEAD_PX = ids.STOP_H    # rows this far beyond where the screen can be are switched on
 POSTER_W = 300
 BACKDROP_W = 1920
 SCENE_W = 1600
@@ -198,24 +198,17 @@ def stop_of_key(layout: Dict[str, Any], key: Optional[str]) -> int:
     return -1
 
 
+def jump_target(state: PathState, layout: Dict[str, Any], jump: bool) -> str:
+    """dd.nextstop: where Down from the controls row goes, "" for the next row
+    (the setting is off, or nothing is up next on this map)."""
+    nu = logic.next_up(state) if jump else None
+    n = stop_of_key(layout, nu.key) if nu else -1
+    return str(ids.stop_button(n)) if n >= 0 else ""
+
+
 def tab_routes(manifest: Dict[str, Any]) -> List[str]:
     """Route ids in tab order (TAB_BASE + i), as the skin was generated."""
     return list((manifest.get("routes") or {}).keys())
-
-
-def focus_index(control_id: int, layout: Dict[str, Any]) -> int:
-    """The stop a focused control counts as, for virtualization."""
-    count = len(layout.get("stops") or [])
-    n = ids.stop_index(control_id)
-    if n >= 0:
-        return min(n, max(0, count - 1))
-    c = ids.chapter_index(control_id)
-    chapters = layout.get("chapters") or []
-    if 0 <= c < len(chapters):
-        return int(chapters[c]["offset"])
-    if control_id in (ids.FINALE, ids.FINALE_BTN):
-        return max(0, count - 1)
-    return 0
 
 
 def chapter_target(c: int, layout: Dict[str, Any]) -> int:
@@ -326,6 +319,16 @@ def countdown(finale: Optional[Finale], manifest: Dict[str, Any], now: float) ->
     return out
 
 
+def countdown_over(finale: Optional[Finale], now: float) -> bool:
+    """Nothing on the clock or the finale card changes any more (or there is no date)."""
+    if not finale or not finale.release_date:
+        return True
+    try:
+        return cdown.released(finale.release_date, now) and cdown.days_until(finale.release_date, now) <= 0
+    except ValueError:
+        return True
+
+
 # -- playlist ---------------------------------------------------------------------------
 
 
@@ -365,11 +368,10 @@ def playlist_done_text(result) -> str:
 
 
 def home(state: PathState, layout: Dict[str, Any], manifest: Dict[str, Any], art, user: str = "",
-         now: float = 0.0, playlist: Optional[Props] = None) -> HomeModel:
+         now: float = 0.0, playlist: Optional[Props] = None, jump: bool = False) -> HomeModel:
     """Every home-window property for `state`, plus face items and progress values.
 
-    Posters and road strips carry their real values here; virtualize() blanks
-    the far ones before they are applied."""
+    The skin itself shows only the rows near the focus (page_rows)."""
     props: Props = {ids.READY: "1", ids.USER: user or ""}
     progress: Dict[int, int] = {}
     by_key = {n.key: n for n in state.nodes}
@@ -396,8 +398,7 @@ def home(state: PathState, layout: Dict[str, Any], manifest: Dict[str, Any], art
     props[ids.HERO_EPSTEXT] = eps_text(nu)
     progress[ids.HERO_EPS] = eps_percent(nu)
     props[ids.HERO_EPSFILL] = "1" if progress[ids.HERO_EPS] > 0 else ""
-    n_next = stop_of_key(layout, nu.key if nu else None)
-    props[ids.NEXT_STOP] = str(ids.stop_button(n_next)) if n_next >= 0 else ""
+    props[ids.NEXT_STOP] = jump_target(state, layout, jump)
 
     # Saga stats.
     watched, owned, total = logic.counts(state)
@@ -472,43 +473,55 @@ def home(state: PathState, layout: Dict[str, Any], manifest: Dict[str, Any], art
                      progress=progress)
 
 
-def virtual_names(layout: Dict[str, Any]) -> List[str]:
-    """Every property virtualize() may blank."""
-    out = []
-    for s in layout.get("stops") or []:
-        out += [ids.stop(int(s["i"]), "poster"), ids.stop(int(s["i"]), "road")]
+@dataclass(frozen=True)
+class Row:
+    """One child of the page, in page pixels."""
+    top: int
+    height: int
+    buttons: Tuple[int, ...] = ()   # the controls on it that take the focus
+    kind: str = ""                  # hero, ticker, controls, chapter, stop or finale
+
+
+def page_rows(layout: Dict[str, Any]) -> List[Row]:
+    """The page's children, top to bottom (tools/gen_skin.py builds them from the same layout)."""
+    rows: List[Row] = []
+
+    def add(kind: str, height: int, *buttons: int) -> None:
+        rows.append(Row(rows[-1].top + rows[-1].height if rows else 0, height, buttons, kind))
+
+    add("hero", ids.HERO_H, ids.BTN_PLAY, ids.BTN_DETAILS, ids.BTN_ONMAP)
+    if layout.get("finale"):
+        add("ticker", ids.TICKER_H)
+    add("controls", ids.CONTROLS_H, *(ids.TAB_BASE + i for i in range(8)),
+        ids.BTN_PLAYROUTE, ids.BTN_PLAYLIST, ids.BTN_OPTIONS)
     for ch in layout.get("chapters") or []:
-        out.append(ids.ch(int(ch["c"]), "scene"))
-    return out
+        c, off = int(ch["c"]), int(ch["offset"])
+        if int(ch.get("debuts") or 0) > 0:
+            add("chapter", ids.CHAPTER_H, ids.chapter_faces(c), ids.chapter_button(c))
+        else:
+            add("chapter", ids.CHAPTER_PLAIN_H, ids.chapter_button(c))
+        for n in range(off, off + int(ch["count"])):
+            add("stop", ids.STOP_H, ids.stop_button(n))
+    if layout.get("finale"):
+        add("finale", ids.FINALE_H, ids.FINALE_BTN)
+    return rows
 
 
-def near_stops(focused: int, count: int, radius: int = VIRTUAL_RADIUS) -> range:
-    lo = max(0, focused - radius)
-    hi = min(count - 1, focused + radius)
-    return range(lo, hi + 1)
+def row_of(control_id: int, rows: Sequence[Row]) -> int:
+    """The index of the row a control is on (the hero's for anything unknown)."""
+    for i, r in enumerate(rows):
+        if control_id in r.buttons:
+            return i
+    return 0
 
 
-def chapter_near(offset: int, focused: int, radius: int = VIRTUAL_RADIUS) -> bool:
-    """A chapter header sits just above its first stop and is ~3 rows tall."""
-    return focused - radius - 1 <= offset <= focused + radius + SCENE_AHEAD
-
-
-def virtualize(props: Props, layout: Dict[str, Any], focused: int, radius: int = VIRTUAL_RADIUS) -> Props:
-    """A copy of `props` with posters and road strips blanked for stops more than
-    `radius` rows from the focused stop, and chapter scenes blanked for far
-    chapters (texture memory on the SHIELD)."""
-    out = dict(props)
-    stops = layout.get("stops") or []
-    keep = near_stops(focused, len(stops), radius)
-    for s in stops:
-        n = int(s["i"])
-        if n not in keep:
-            out[ids.stop(n, "poster")] = ""
-            out[ids.stop(n, "road")] = ""
-    for ch in layout.get("chapters") or []:
-        if not chapter_near(int(ch["offset"]), focused, radius):
-            out[ids.ch(int(ch["c"]), "scene")] = ""
-    return out
+def near_rows(rows: Sequence[Row], focused: int) -> range:
+    """The rows that can be on the screen while row `focused` has the focus (it
+    may sit at the top or the bottom), plus LEAD_PX each way."""
+    f = rows[focused]
+    lo, hi = f.top + f.height - SCREEN_H - LEAD_PX, f.top + SCREEN_H + LEAD_PX
+    near = [i for i, r in enumerate(rows) if r.top < hi and r.top + r.height > lo]
+    return range(near[0], near[-1] + 1)
 
 
 def diff(old: Props, new: Props) -> Props:

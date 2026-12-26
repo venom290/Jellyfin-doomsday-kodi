@@ -9,6 +9,7 @@ here if missing (needs Pillow, ~25 s).
 import copy
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -306,43 +307,60 @@ def test_roads_follow_last_watched(pack, layout, manifest, art):
         assert p[ids.stop(n, "road")] == stops[n]["road"][want]
 
 
-# -- virtualization and diff ------------------------------------------------------------------
+# -- the rows near the focus, and diff -----------------------------------------------------------
 
 
-def test_virtualization_window(pack, layout, manifest, art):
-    m, _ = model(pack, layout, manifest, art)
-    v = bind.virtualize(m.props, layout, 20)
-    for s in layout["stops"]:
-        n = s["i"]
-        if 12 <= n <= 28:
-            assert v[ids.stop(n, "poster")] == m.props[ids.stop(n, "poster")] != ""
-            assert v[ids.stop(n, "road")] == m.props[ids.stop(n, "road")] != ""
-        else:
-            assert v[ids.stop(n, "poster")] == "" and v[ids.stop(n, "road")] == ""
-        assert v[ids.stop(n)] == m.props[ids.stop(n)]  # status is never virtualized
-    v0 = bind.virtualize(m.props, layout, 0)
-    assert [n for n in range(len(layout["stops"])) if v0[ids.stop(n, "poster")]] == list(range(9))
-    vend = bind.virtualize(m.props, layout, len(layout["stops"]) - 1)
-    assert sum(1 for s in layout["stops"] if vend[ids.stop(s["i"], "poster")]) == 9
-    # Chapter scenes: kept near the focus only.
-    scenes = [c["c"] for c in layout["chapters"] if v[ids.ch(c["c"], "scene")]]
-    for c in layout["chapters"]:
-        near = 11 <= c["offset"] <= 31
-        assert (c["c"] in scenes) == (near and m.props[ids.ch(c["c"], "scene")] != "")
-    # Moving the focus one stop changes only the two edge rows.
-    ch = bind.diff(v, bind.virtualize(m.props, layout, 21))
-    assert set(ch) <= {ids.stop(12, "poster"), ids.stop(12, "road"), ids.stop(29, "poster"),
-                       ids.stop(29, "road")} | {ids.ch(c["c"], "scene") for c in layout["chapters"]}
-    assert ch[ids.stop(12, "poster")] == "" and ch[ids.stop(29, "poster")] != ""
+def test_the_skin_shows_what_can_be_on_the_screen(assets):
+    """Every row's content shows while any control that could put it on the screen has the focus."""
+    import gen_skin
+    for rid, lay in assets[1].items():
+        root = gen_skin.Home(gen_skin.Skin(), rid).build()
+        page = next(c for c in root.iter("control") if c.get("id") == str(ids.PAGE))
+        gap = int(page.findtext("itemgap") or 0)
+        rows, top, shown = bind.page_rows(lay), 0, []
+        children = page.findall("control")
+        assert len(children) == len(rows)
+        for i, (child, row) in enumerate(zip(children, rows)):
+            assert child.find("visible") is None      # the outer group keeps the page's layout
+            # Something on the first and last row can take the focus whatever shows.
+            assert len(child.findall("control")) == (2 if i in (0, len(rows) - 1) else 1)
+            content = child.findall("control")[-1]
+            assert top + int(content.findtext("top") or 0) == row.top, (rid, row)
+            assert int(content.findtext("height")) == row.height
+            top += int(child.findtext("height")) + gap
+            cond = content.findtext("visible")
+            assert "String.IsEqual(Window.Property({}),{})".format(ids.LOAD, i) in cond
+            shown.append({int(x) for x in re.findall(r"Control\.HasFocus\((\d+)\)", cond)})
+            # It outlasts the scroll away from it, or the page goes blank while a key is held.
+            keep = next(x for x in content.findall("animation") if x.text == "Hidden")
+            assert keep.get("start") == keep.get("end") == "100"
+            assert int(keep.get("time")) >= int(page.findtext("scrolltime")) + 200
+            # The controls that take the focus are the ones page_rows says.
+            focusable = {int(c.get("id")) for c in content.iter("control")
+                         if c.get("id") and c.get("type") in ("button", "list", "togglebutton")}
+            assert focusable <= set(row.buttons), (rid, i)
+        for f in rows:
+            for button in f.buttons:
+                for r, seen_from in zip(rows, shown):
+                    if r.top < f.top + bind.SCREEN_H and r.top + r.height > f.top + f.height - bind.SCREEN_H:
+                        assert button in seen_from, (rid, f, r)
+        # ... and not much more: that is what makes scrolling cheap.
+        for f in rows:
+            for button in f.buttons:
+                assert sum(button in seen_from for seen_from in shown) <= 14
 
 
-def test_focus_index(layout):
-    assert bind.focus_index(ids.stop_button(17), layout) == 17
-    assert bind.focus_index(ids.chapter_faces(2), layout) == layout["chapters"][2]["offset"]
-    assert bind.focus_index(ids.chapter_button(3), layout) == layout["chapters"][3]["offset"]
-    assert bind.focus_index(ids.BTN_PLAY, layout) == 0
-    assert bind.focus_index(ids.TAB_BASE + 1, layout) == 0
-    assert bind.focus_index(ids.FINALE_BTN, layout) == len(layout["stops"]) - 1
+def test_row_of(layout):
+    rows = bind.page_rows(layout)
+
+    def kind(cid):
+        return rows[bind.row_of(cid, rows)].kind
+    assert kind(ids.BTN_PLAY) == kind(ids.BTN_ONMAP) == kind(0) == "hero"
+    assert kind(ids.TAB_BASE + 1) == kind(ids.BTN_OPTIONS) == kind(ids.BTN_PLAYLIST) == "controls"
+    assert bind.row_of(ids.chapter_faces(2), rows) == bind.row_of(ids.stop_button(layout["chapters"][2]["offset"]), rows) - 1
+    assert kind(ids.chapter_button(2)) == "chapter" and kind(ids.stop_button(17)) == "stop"
+    assert kind(ids.FINALE_BTN) == "finale"
+    assert len({b for r in rows for b in r.buttons}) == sum(len(r.buttons) for r in rows)
 
 
 def test_diff():
@@ -360,9 +378,7 @@ def test_refresh_diff_is_small(pack, layout, manifest, art):
     set_status(d2, "watched", keys={d2["NextUpKey"]})
     d2["NextUpKey"] = None
     m2, st2 = model(pack, layout, manifest, art, next_up_of(d2))
-    a = bind.virtualize(m1.props, layout, 9)
-    b = bind.virtualize(m2.props, layout, 9)
-    ch = bind.diff(a, b)
+    ch = bind.diff(m1.props, m2.props)
     assert ids.stop(9) in ch and ch[ids.stop(9)] == "watched"
     assert ch[ids.stop(9, "next")] == "" and ids.HERO_TITLE in ch
     assert len(ch) < 40
@@ -558,10 +574,12 @@ def test_bind_imports_without_kodi():
 def test_next_stop_is_the_up_next_button(pack, layout, manifest, art):
     m, st = model(pack, layout, manifest, art)
     n = bind.stop_of_key(layout, st.next_up_key)
-    assert m.props[ids.NEXT_STOP] == str(ids.stop_button(n))
+    assert m.props[ids.NEXT_STOP] == ""   # the setting is off: Down goes to the next row
+    assert bind.home(st, layout, manifest, art, now=NOW, jump=True).props[ids.NEXT_STOP] == str(ids.stop_button(n))
+    assert bind.jump_target(st, layout, True) == str(ids.stop_button(n))
     d = next_up_of(set_status(route_json(pack), "watched"))
-    m, _ = model(pack, layout, manifest, art, d)
-    assert m.props[ids.NEXT_STOP] == ""
+    m, st = model(pack, layout, manifest, art, d)
+    assert bind.jump_target(st, layout, True) == ""
 
 
 def test_chapter_jumps(layout):

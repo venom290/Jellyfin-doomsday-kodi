@@ -21,7 +21,7 @@ import random
 import re
 import shutil
 import sys
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -539,7 +539,7 @@ class Builder:
             continues = ci < len(chs) - 1 or has_finale
             strips = self.bake_chapter(rid, offset, count, continues)
             for k in range(count):
-                stops[offset + k]["road"] = strips[k]
+                stops[offset + k].update(strips[k])
                 stops[offset + k]["chapter"] = ci
             node_keys = keys[offset:offset + count]
             ys = [self.nodes[k]["year"] for k in node_keys]
@@ -576,7 +576,8 @@ class Builder:
 
     # -- road strips -------------------------------------------------------------
 
-    def bake_chapter(self, rid: str, offset: int, count: int, continues: bool) -> List[Dict[str, str]]:
+    def bake_chapter(self, rid: str, offset: int, count: int, continues: bool) -> List[Dict[str, Any]]:
+        """Per stop: road {variant: texture} and the strip's road_x, road_w (cropped to the road)."""
         pts, height = road.chapter_points(offset, count, continues)
         curve = road.catmull_rom(pts, samples=48)
         x0 = road.STRIP_X0
@@ -638,15 +639,18 @@ class Builder:
             # Lit from the row top to the stop centre only.
             inn.paste(full.crop((0, 0, W * ss, half * ss)), (0, 0))
             # Blend the seam under the tile (hidden there anyway).
-            for name, im in (("unlit", un), ("in", inn), ("full", full)):
-                small = im.resize((W, road.STEP), Image.LANCZOS)
-                data = small.tobytes()
-                h = hashlib.sha1(data).hexdigest()[:12]
+            smalls = {name: im.resize((W, road.STEP), Image.LANCZOS)
+                      for name, im in (("unlit", un), ("in", inn), ("full", full))}
+            boxes = [im.getchannel("A").getbbox() for im in smalls.values()]
+            left, right = min(b[0] for b in boxes), max(b[2] for b in boxes)
+            for name, im in smalls.items():
+                small = im.crop((left, 0, right, road.STEP))
+                h = hashlib.sha1(str(small.size).encode() + small.tobytes()).hexdigest()[:12]
                 p = rel("road", h + ".png")
                 if not os.path.exists(out(p)):
                     T.save(small, out(p))
                 variants[name] = p
-            strips.append(variants)
+            strips.append({"road": variants, "road_x": x0 + left, "road_w": right - left})
         return strips
 
     # -- add-on art (generated, no studio imagery) ---------------------------------

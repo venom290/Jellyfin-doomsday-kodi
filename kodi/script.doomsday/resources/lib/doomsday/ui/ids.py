@@ -11,6 +11,7 @@ HERO_H = 880          # hero content height
 TICKER_H = 190        # ticker content height
 CONTROLS_H = 160      # route tabs / playlist row content height
 CHAPTER_H = 800       # chapter header content height (must stay <= 1080 - MARGIN)
+CHAPTER_PLAIN_H = 440 # the same for a chapter that introduces nobody
 STOP_H = 280          # one stop row (== core.road.STEP)
 FINALE_H = 900        # finale content height
 CONTENT_X = 96        # title-safe left edge
@@ -96,7 +97,8 @@ D_FACES = 210         # list of characters introduced
 # properties "<prefix>.d0" ... "<prefix>.d{K-1}"; unused slots are "".
 READY = "dd.ready"                # "1" once the first state is applied
 USER = "dd.user"                  # user name (skin font)
-NEXT_STOP = "dd.nextstop"         # stop button id of the up-next stop, or "" (Down from the controls row)
+NEXT_STOP = "dd.nextstop"         # stop button id Down from the controls row jumps to, or "" (the next row)
+LOAD = "dd.load"                  # index of a far page child to switch on, to load its textures ahead, or ""
 
 HERO_BACKDROP = "hero.backdrop"   # URL or ""
 HERO_LOGO = "hero.logo"           # URL or ""
@@ -142,8 +144,8 @@ def stop(n: int, name: str = "") -> str:
     """Stop properties:
       s<n>          status: missing | owned | inprogress | watched
       s<n>.next     "1" when this is the up-next stop
-      s<n>.poster   URL ("" when far from focus)
-      s<n>.road     media-relative road strip texture ("" when far from focus)
+      s<n>.poster   URL
+      s<n>.road     media-relative road strip texture
       s<n>.eps      "1" when the tile shows an episode bar (percent via stop_progress(n))
       s<n>.fill     "1" when that bar has a fill (above 0%)
     """

@@ -34,15 +34,17 @@
         </setting>
       </group>
     </category>
-    <category id="homescreen" label="32120" help="">
-      <group id="1" label="32121">
-        <setting id="startup_notify" type="boolean" label="32122" help="32123">
+    <category id="controls" label="32110" help="">
+      <group id="1">
+        <setting id="down_to_current" type="boolean" label="32111" help="32112">
           <level>0</level>
-          <default>true</default>
+          <default>false</default>
           <control type="toggle"/>
         </setting>
       </group>
-      <group id="2" label="32124">
+    </category>
+    <category id="homescreen" label="32120" help="">
+      <group id="1" label="32124">
         <setting id="widget_route" type="string" label="32125" help="32126">
           <level>0</level>
           <default>last</default>

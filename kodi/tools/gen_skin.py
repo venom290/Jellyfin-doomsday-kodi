@@ -34,7 +34,7 @@ sys.path.insert(0, os.path.join(RES, "lib"))
 sys.path.insert(0, HERE)
 
 from doomsday.core import road  # noqa: E402
-from doomsday.ui import ids  # noqa: E402
+from doomsday.ui import bind, ids  # noqa: E402
 import textimg as T  # noqa: E402
 
 # Design tokens (CONTRACT.md), Kodi AARRGGBB.
@@ -55,6 +55,8 @@ BTN_PAD = 36
 FACE = 124                    # chapter / dialog portrait
 FACE_ITEM_W = 184
 SCROLL_MS = 300
+KEEP_MS = 700        # a row stays this long after the focus moved away: longer than the page scrolls
+FREE_MS = 300        # a chapter's row stays this much longer than its backdrop, so that Kodi frees the texture
 WHITE_TEX = "ui/white.png"
 
 
@@ -129,6 +131,11 @@ def anim(c: ET.Element, trigger: str, effect: str, **attrs) -> ET.Element:
 
 def cond_anim(c: ET.Element, condition: str, effect: str, **attrs) -> ET.Element:
     return anim(c, "Conditional", effect, condition=condition, **attrs)
+
+
+def keep(c: ET.Element, ms: int) -> None:
+    """Leave a control on for `ms` after its condition turned false."""
+    anim(c, "Hidden", "fade", start=100, end=100, time=ms, reversible="false")
 
 
 def group(parent, x=0, y=0, w=None, h=None, cid=None, visible=None) -> ET.Element:
@@ -369,6 +376,7 @@ class Home:
         self.stops = self.L["stops"]
         self.chapters = self.L["chapters"]
         self.has_finale = bool(self.L.get("finale"))
+        self.children = bind.page_rows(self.L)       # the page's children, for near()
         self.rows: List[Tuple[int, List[int]]] = []  # (target id when entering the row, member ids)
 
     # Navigation: every focusable control gets explicit up/down (grouplist children are groups).
@@ -405,19 +413,41 @@ class Home:
 
     def nav(self, c: ET.Element, cid: int) -> None:
         if cid in getattr(self, "controls_members", ()):
-            # Down from the controls row goes straight to the up-next stop
-            # (PORTING_PLAN §8.3); with no up-next title, to the first chapter.
+            # Down from the controls row goes to the first chapter, or straight to
+            # the up-next stop with that setting on (Settings > Controls).
             nav(c, self.up.get(cid), None, self.left.get(cid), self.right.get(cid))
             sub(c, "ondown", self.down.get(cid), condition=empty(ids.NEXT_STOP))
             sub(c, "ondown", "SetFocus({})".format(info(ids.NEXT_STOP)), condition=full(ids.NEXT_STOP))
             return
         nav(c, self.up.get(cid), self.down.get(cid), self.left.get(cid), self.right.get(cid))
 
-    def page_child(self, page, cid, content_h, top=True, bottom=True) -> ET.Element:
-        """A page child: content_h plus the look-ahead margins; returns the content group."""
+    def near(self, i: int) -> str:
+        """True while page child i can be on the screen: one of the rows around it has the focus."""
+        return either(*(focus(b) for f, row in enumerate(self.children) if i in bind.near_rows(self.children, f)
+                        for b in row.buttons))
+
+    def page_child(self, page, cid, content_h, top=True, bottom=True, keep_ms=KEEP_MS) -> ET.Element:
+        """A page child: content_h plus the look-ahead margins; returns the content group.
+
+        Kodi updates every control of the page on every frame, on screen or
+        not, so the content is hidden while the focus is far from it (or
+        until it is loaded ahead, ids.LOAD). It stays KEEP_MS longer, while
+        the page scrolls away. The outer group is always there, and with it the
+        page's layout.
+
+        The first and last child get an empty button that is never hidden: a
+        grouplist scrolls to its very top or end when its first or last child
+        *that can take the focus* gets it, and with only the near rows switched
+        on that could be any row."""
         h = content_h + (M if top else 0) + (M if bottom else 0)
         g = group(page, 0, 0, W, h, cid=cid)
-        return group(g, 0, M if top else 0, W, content_h)
+        if not (top and bottom):
+            button(g, None, 0, 0, 0, 0)
+        i = len(page.findall("control")) - 1
+        assert self.children[i].height == content_h
+        content = group(g, 0, M if top else 0, W, content_h, visible=either(self.near(i), eq(ids.LOAD, i)))
+        keep(content, keep_ms)
+        return content
 
     def build(self) -> ET.Element:
         self.plan_rows()
@@ -675,13 +705,18 @@ class Home:
         s = self.s
         c = ch["c"]
         has_faces = ch["debuts"] > 0
-        content_h = ids.CHAPTER_H if has_faces else 440
-        g = self.page_child(page, ids.chapter_group(c), content_h)
+        content_h = ids.CHAPTER_H if has_faces else ids.CHAPTER_PLAIN_H
+        g = self.page_child(page, ids.chapter_group(c), content_h, keep_ms=KEEP_MS + FREE_MS)
         px, py, pw, ph = X0, 20, XW, content_h - 40
         scene = ids.ch(c, "scene")
         image(g, "ui/chapter_plain.png", px, py, pw, ph)
         image(g, "ui/halftone_chapter.png", px, py, pw, ph, "29FFFFFF")
-        image(g, info(scene), px, py, pw, ph, aspect="scale", aligny="top", fade=300, background=True)
+        # The page's largest images. Kodi frees the texture of an image that
+        # hides by its own condition, but not of one in a hidden group: so the
+        # backdrop has the condition too, and goes before the group does.
+        backdrop = image(g, info(scene), px, py, pw, ph, aspect="scale", aligny="top", fade=300, background=True,
+                         visible=self.near(len(page.findall("control")) - 1))
+        keep(backdrop, KEEP_MS)
         image(g, "ui/chapter_shade.png", px, py, pw, ph, visible=full(scene))
         image(g, "ui/panel_border.png", px, py, pw, ph, LINE, border=12)
         lx = px + 60
@@ -689,7 +724,6 @@ class Home:
         s.word(g, "ch_" + self.slug(ch["title"]), lx, py + 118, FG)
         # Facts: years ▪ N TITLES ▪ (static image) + owned ▪ watched.
         facts = ch["facts"]
-        fd = s.digit_sets["facts"]
         fy = py + 292
         row = grouplist(g, None, lx, fy - facts["cap_top"], 1500, facts["h"], coords=True)
         image(row, facts["tex"], 0, 0, facts["w"], facts["h"])
@@ -725,7 +759,7 @@ class Home:
         s = self.s
         n = st["i"]
         g = self.page_child(page, ids.stop_group(n), ids.STOP_H)
-        image(g, info(ids.stop(n, "road")), road.STRIP_X0, 0, road.STRIP_X1 - road.STRIP_X0, ids.STOP_H)
+        image(g, info(ids.stop(n, "road")), st["road_x"], 0, st["road_w"], ids.STOP_H)
         status = ids.stop(n)
         is_ = {k: eq(status, k) for k in ("missing", "owned", "inprogress", "watched")}
         nxt = eq(ids.stop(n, "next"), 1)
@@ -771,7 +805,6 @@ class Home:
 
     def stop_label(self, g, st, is_, red, nxt) -> None:
         s = self.s
-        n = st["i"]
         lab = st["label"]
         meta = s.man["meta"][st["key"]]
         L = lab["lines"]

@@ -140,11 +140,33 @@ stop_group(n) for each of its stops, then FINALE 9000 (if any).
 
 Focus order (down): hero buttons → controls row → chapter 0 faces (or its
 button) → stops of chapter 0 → chapter 1 … → finale button. Up reverses.
-Exception: Down from the controls row goes straight to the up-next stop. Every
+With the setting `down_to_current` on (Settings > Controls, off by default),
+Down from the controls row goes straight to the up-next stop instead. Every
 member of CONTROLS_ROW has two conditional `<ondown>`s: the next control in
 page order when `dd.nextstop` is empty, else
-`SetFocus($INFO[Window.Property(dd.nextstop)])` (`dd.nextstop` = the up-next
-stop's stop_button id). Verified in desktop Kodi 20.5.
+`SetFocus($INFO[Window.Property(dd.nextstop)])`. Python sets `dd.nextstop` to
+the up-next stop's stop_button id when the setting is on, else to "", also
+when the setting changes while the map is open.
+
+**Only the rows near the focus show.** Kodi updates every control of the page on
+every frame, on screen or not, and a route has up to 3,300. So a page child
+is an outer group that is always visible (it keeps the page's layout) around a
+content group whose `<visible>` lists `Control.HasFocus(id)` for the controls of
+the rows within about a screen of it (`bind.page_rows`, `bind.near_rows`;
+`Home.near` in gen_skin.py). Kodi evaluates that itself on each frame, so a
+move of the focus needs no Python. Rules that go with it:
+
+- The content group has a `Hidden` animation (100 to 100) longer than the page's
+  scroll time. Without it, rows still on the screen would go blank while a
+  key is held.
+- A chapter's backdrop repeats the condition. Kodi frees the texture of an image
+  hidden by its own condition, but keeps the textures of a hidden group.
+- The first and last page child hold an empty button that never hides. A
+  grouplist scrolls to its very start or end when its first or last
+  child that can take the focus gets it.
+- `dd.load` = the index of a page child to switch on as well. Python steps it
+  through the rows that haven't been shown while the remote rests, so their
+  textures are loaded before they scroll into view.
 Default focus: BTN_PLAY if visible, else BTN_DETAILS, else the first tab.
 The window's `defaultcontrol` is HERO_BUTTONS (first visible hero button), but
 visibility is evaluated before Python sets any property, so Python sets the
@@ -224,7 +246,7 @@ chapter has no debuts, chapter_button(c) (invisible, panel-sized, white
 border when focused) is the focus target instead.
 
 ### Stop n (content 280, the row is the road)
-Road strip `s<n>.road` at (540, 0) 840×280. Tile group centred at (x, 140),
+Road strip `s<n>.road` at (road_x, 0) road_w×280, cropped to the road (layout JSON). Tile group centred at (x, 140),
 150×225, rotated by `end = −tilt` (Kodi's positive angle is anticlockwise, SVG's
 clockwise: even stops lean anticlockwise, odd clockwise, as upstream), zoom 112
 when `s<n>.next`, zoom 106 when the stop button has focus. Inside: shadow, card,
@@ -292,8 +314,8 @@ list (EPISODES, or Choose episode in MORE) opens the sheet again.
 
 - Properties are set on the window object (`self.setProperty`); only values
   that changed are set again, so a refresh never moves focus.
-- Posters and road strips are only set for stops within ±8 rows of the focused
-  stop (texture memory on the SHIELD); everything else is "".
+- All posters, road strips and chapter backdrops are set at once. The skin asks
+  for them only near the focus or when `dd.load` names their row.
 - Clicks: BTN_PLAY plays the featured title; BTN_DETAILS / stop buttons /
   face items open the detail dialog; BTN_ONMAP focuses the up-next stop; tabs
   switch route (close this window, open the other route's XML); BTN_PLAYROUTE
@@ -355,7 +377,7 @@ list (EPISODES, or Choose episode in MORE) opens the sheet again.
 | Select | OK (centre of the D-pad) | anywhere | the focused control's click |
 | Back (`back`, `previousmenu`) | Back | chapter header, stop, finale | focus this route's tab (the controls row) |
 | Back | Back | hero, controls row | close Doomsday |
-| Down | D-pad | controls row | the up-next stop (`dd.nextstop`), else chapter 0 |
+| Down | D-pad | controls row | chapter 0, or the up-next stop with `down_to_current` on (`dd.nextstop`) |
 | Context menu (`contextmenu`) | hold OK | stop, face, hero button | the title's action list |
 | Context menu | hold OK | anywhere else (tabs, MORE, finale) | the options menu |
 | Info (`info`) | hold ⏯ (there is no Info button) | stop, face, hero, finale | the detail dialog (finale: its info) |
