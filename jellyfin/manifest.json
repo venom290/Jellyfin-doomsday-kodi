@@ -5,6 +5,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "2.4.2.12001",
+        "changelog": "Doomsday 2.4.2 for Jellyfin 12.x, built from Jellyfin-doomsday-kodi (4471407).",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://venom290.github.io/Jellyfin-doomsday-kodi/jellyfin/doomsday_2.4.2.12001.zip",
+        "checksum": "bffd457c9fab59abb2b87e34fb687a6f",
+        "timestamp": "2026-12-26T16:33:53Z"
+      },
+      {
         "version": "1.0.1.1",
         "changelog": "Doomsday 1.0.1 built from Jellyfin-doomsday-kodi (a05ab23).",
         "targetAbi": "12.4.0.0",
@@ -14,8 +22,8 @@
       }
     ],
     "owner": "venom290",
-    "description": "The MCU as a road map of watch orders, with native playlists and a countdown to Avengers: Doomsday. Built from Jellyfin-doomsday-kodi, a fork of tjklint/jellyfin-doomsday that also serves Doomsday for Kodi.",
-    "overview": "Walk the MCU as a map. Owned titles unlock, watched ones light up, and any route becomes a playlist.",
+    "description": "Franchise watch orders as road maps: the MCU, Star Wars, Star Trek, Middle-earth and more, with native playlists. Built from Jellyfin-doomsday-kodi, a fork of tjklint/jellyfin-doomsday that also serves Doomsday for Kodi.",
+    "overview": "Walk your franchises as a map. Owned titles unlock, watched ones light up, and any route becomes a playlist.",
     "imageUrl": "https://raw.githubusercontent.com/tjklint/jellyfin-doomsday/main/docs/media/plugin-card.jpg"
   }
 ]
