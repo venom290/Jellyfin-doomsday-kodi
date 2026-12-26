@@ -10,7 +10,7 @@ msgctxt "#32000"
 msgid "Doomsday"
 msgstr ""
 
-# Settings (resources/settings.xml): #32100-#32119
+# Settings (resources/settings.xml): General #32100-#32109, Controls #32110-#32119
 
 msgctxt "#32100"
 msgid "General"
@@ -40,22 +40,22 @@ msgctxt "#32106"
 msgid "Last route"
 msgstr ""
 
+msgctxt "#32110"
+msgid "Controls"
+msgstr ""
+
+msgctxt "#32111"
+msgid "Down from the route tabs jumps to the title up next"
+msgstr ""
+
+msgctxt "#32112"
+msgid "Off: Down goes to the next row, the first chapter. On: it goes straight to the title up next, however far down that is. Find on map does the same from the top of the page."
+msgstr ""
+
 # Settings, Home screen category: #32120-#32139
 
 msgctxt "#32120"
 msgid "Home screen"
-msgstr ""
-
-msgctxt "#32121"
-msgid "Start-up"
-msgstr ""
-
-msgctxt "#32122"
-msgid "Show the countdown when Kodi starts"
-msgstr ""
-
-msgctxt "#32123"
-msgid "A notification shortly after Kodi starts, at most once a day: the days left until the finale and the title up next. When this is off, Doomsday doesn't contact your server at start-up."
 msgstr ""
 
 msgctxt "#32124"

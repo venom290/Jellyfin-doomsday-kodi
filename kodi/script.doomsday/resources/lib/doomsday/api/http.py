@@ -13,6 +13,7 @@ Two header styles:
 Tokens never appear in logs or exceptions.
 """
 
+import http.client
 import json
 import socket
 import urllib.error
@@ -54,6 +55,12 @@ def quote(header_value: str) -> str:
     return header_value.replace('"', "").replace("\r", "").replace("\n", "")
 
 
+def encoded(header_value: str) -> str:
+    """A header value for free text such as a device name: Jellyfin URL-decodes
+    header values, and headers can only carry Latin-1."""
+    return urllib.parse.quote(quote(header_value), safe=" !#$&'()*,-./:;<=>?@[]^_`{|}~")
+
+
 class JellyfinClient:
     def __init__(self, base_url: str, token: Optional[str] = None, borrowed: bool = False,
                  device_id: str = "", device_name: str = "Kodi", version: str = "0", timeout: float = 15.0):
@@ -72,7 +79,7 @@ class JellyfinClient:
             return 'MediaBrowser Token="{}"'.format(quote(self.token))
         parts = [
             'Client="{}"'.format(CLIENT),
-            'Device="{}"'.format(quote(self.device_name)),
+            'Device="{}"'.format(encoded(self.device_name)),
             'DeviceId="{}"'.format(quote(self.device_id)),
             'Version="{}"'.format(quote(self.version)),
         ]
@@ -95,21 +102,36 @@ class JellyfinClient:
         if body is not None:
             data = json.dumps(body).encode("utf-8")
             headers["Content-Type"] = "application/json"
-        req = urllib.request.Request(self.url(path, params), data=data, headers=headers, method=method)
         try:
+            req = urllib.request.Request(self.url(path, params), data=data, headers=headers, method=method)
             with self._opener.open(req, timeout=timeout or self.timeout) as resp:
                 raw = resp.read()
+                final = resp.geturl()
         except urllib.error.HTTPError as e:
             raise HttpError(e.code, method, path) from None
         except (urllib.error.URLError, socket.timeout, ConnectionError, OSError) as e:
             reason = getattr(e, "reason", e)
             raise HttpError(0, method, path, str(reason)) from None
+        except (http.client.HTTPException, ValueError) as e:
+            # A malformed address or answer. Only the kind of error: the text
+            # can quote the request.
+            raise HttpError(0, method, path, type(e).__name__) from None
         if not raw:
             return None
         try:
-            return json.loads(raw.decode("utf-8"))
+            answer = json.loads(raw.decode("utf-8"))
         except ValueError:
             raise HttpError(200, method, path, "response was not JSON") from None
+        if method == "GET":
+            self._follow(final, path)
+        return answer
+
+    def _follow(self, final_url: str, path: str) -> None:
+        """Stay where a redirect led (http to https, or a base path): the next
+        POST would be turned into a GET by the same redirect."""
+        base, found, _ = final_url.partition(path)
+        if found and base and base != self.base_url and "?" not in base:
+            self.base_url = base
 
     def get(self, path: str, params: Optional[Dict[str, Any]] = None, **kw) -> Any:
         return self.request("GET", path, params=params, **kw)

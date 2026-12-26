@@ -65,7 +65,14 @@ def requested_route(argv: List[str]) -> str:
 def run(argv: List[str]) -> None:
     wanted = requested_route(argv)
     from . import updates
-    updates.check_in_background()
+    stop_check = updates.check_in_background()
+    try:
+        _run(wanted)
+    finally:
+        stop_check()
+
+
+def _run(wanted: str) -> None:
     from .app import App
     manifest = load_manifest()
     holder = _Holder()
@@ -108,6 +115,10 @@ def _session(app, playback, manifest: Dict[str, Any], holder: _Holder, wanted: s
         xbmcgui.Dialog().ok("Doomsday", "No path packs are installed on your Jellyfin server.")
         return None
     pack = _pick_pack(packs, manifest)
+    if pack is None:
+        xbmcgui.Dialog().ok("Doomsday", "Your Jellyfin server doesn’t offer you the pack this map is drawn for.[CR]"
+                                        "An administrator can turn it on in the Doomsday plugin’s settings.")
+        return None
     app.api.tmdb_backdrops = pack.server_2x
     route_ids = [r.id for r in pack.routes]
     if not route_ids:
@@ -156,12 +167,13 @@ def _session(app, playback, manifest: Dict[str, Any], holder: _Holder, wanted: s
         return None
 
 
-def _pick_pack(packs: List[PackSummary], manifest: Dict[str, Any]) -> PackSummary:
-    """The pack this build's screens were drawn for, else the first."""
+def _pick_pack(packs: List[PackSummary], manifest: Dict[str, Any]) -> Optional[PackSummary]:
+    """The pack this build's screens were drawn for. Another pack can have
+    routes with the same ids, which would fill this map with its titles."""
     for p in packs:
         if p.id == manifest.get("pack"):
             return p
-    return packs[0]
+    return None
 
 
 def _user_name(app) -> str:

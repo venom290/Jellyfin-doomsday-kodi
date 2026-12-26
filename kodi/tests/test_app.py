@@ -228,3 +228,14 @@ def test_connection_check_names_the_borrowed_user(fake_server, home):
     text = check.report()
     assert "Signed in to Fake Jellyfin at {} as tester".format(fake_server.url) in text
     assert USER not in text and fake_server.token not in text
+
+
+def test_connection_check_goes_on_to_the_sign_in_that_works(fake_server, home):
+    # Doomsday falls back to its own sign-in when Jellyfin for Kodi's is refused: the check says the same.
+    from doomsday.ui import check
+    write_jf4k(home, fake_server.url, "revoked-token")
+    save_own(fake_server, own_token(fake_server))
+    text = check.report()
+    refused, works = text.index("Sign in again in Jellyfin for Kodi"), text.index("Doomsday's own sign-in")
+    assert refused < works < text.index("signed in as tester") < text.index("Pack '")
+    assert "revoked-token" not in text

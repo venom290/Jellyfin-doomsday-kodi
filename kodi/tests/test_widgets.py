@@ -101,19 +101,12 @@ def test_pack_choice():
 
 def test_countdown_counts_whole_days_as_the_map_does():
     # UX-10: at 20:50 on Dec 7 the map's ticker says 10 DAYS (whole days, floored).
-    title, rel = "Avengers: Doomsday", "2026-12-18"
+    rel = "2026-12-18"
     at = dt.datetime(2026, 12, 7, 20, 50)
     assert w.days_left(rel, at) == cdown.days_until(rel, at.timestamp()) == 10
-    assert w.countdown_text(title, rel, at) == "10 days until Avengers: Doomsday"
-    assert w.countdown_text(title, rel, dt.datetime(2026, 12, 7, 0, 30)) == "10 days until Avengers: Doomsday"
-    assert w.countdown_text(title, rel, dt.datetime(2026, 12, 16, 9)) == "1 day until Avengers: Doomsday"
     # The last day: no whole day left, but not out yet.
     assert w.days_left(rel, dt.datetime(2026, 12, 17, 23, 59)) == 0
-    assert w.countdown_text(title, rel, dt.datetime(2026, 12, 17, 0, 1)) == "Avengers: Doomsday is out tomorrow"
-    assert w.countdown_text(title, rel, dt.datetime(2026, 12, 18, 0, 0)) == "Avengers: Doomsday is out now"
     assert w.days_left(rel, dt.datetime(2026, 12, 18, 0, 0)) == -1
-    assert w.countdown_text(title, rel, dt.date(2027, 3, 1)) == "Avengers: Doomsday is out now"
-    assert w.countdown_text(title, "soon", at) == ""
 
 
 def test_countdown_props_keep_the_last_day_apart_from_release_day():
@@ -144,16 +137,6 @@ def test_countdown_label_puts_the_title_first():
     assert w.countdown_label(title, rel, dt.datetime(2026, 12, 17, 9)) == "Avengers: Doomsday tomorrow"
     assert w.countdown_label(title, rel, dt.date(2026, 12, 18)) == "Avengers: Doomsday: out now"
     assert w.countdown_label(title, "soon", dt.date(2026, 12, 7)) == ""
-
-
-def test_notification_text():
-    rel, day = "2026-12-18", dt.datetime(2026, 12, 7, 20, 50)
-    assert w.notification_text("Avengers: Doomsday", rel, day, "Guardians of the Galaxy") == \
-        "10 days until Avengers: Doomsday · Up next: Guardians of the Galaxy"
-    assert w.notification_text("Avengers: Doomsday", rel, dt.date(2026, 12, 18), "Loki") == \
-        "Avengers: Doomsday is out now · Up next: Loki"
-    assert w.notification_text("Avengers: Doomsday", rel, day) == "10 days until Avengers: Doomsday"
-    assert w.notification_text("", "", day, "Loki") == "Up next: Loki"
 
 
 # -- the cache -----------------------------------------------------------------------------

@@ -72,6 +72,40 @@ def test_settings_and_defaults(root):
     assert url in list(group) and known[int(group.get("label"))] == "Advanced"
 
 
+def test_controls_section(root):
+    known = strings()
+    down = setting(root, "down_to_current")
+    assert down.get("type") == "boolean" and down.findtext("default") == "false"
+    category = next(c for c in root.iter("category") if down in list(c.iter("setting")))
+    assert known[int(category.get("label"))] == "Controls"
+    assert not [s for s in root.iter("setting") if s.get("id") == "startup_notify"]
+
+
+def test_settings_are_read_and_written_fresh(monkeypatch):
+    """A kept Addon object would miss what the settings dialog changed, and undo it on the next write."""
+    made, writes = [], []
+
+    class Addon(util.xbmcaddon.Addon):
+        def __init__(self, *a):
+            super().__init__(*a)
+            made.append(self)
+
+        def setSetting(self, key, value):
+            writes.append(key)
+            super().setSetting(key, value)
+
+    monkeypatch.setattr(util.xbmcaddon, "Addon", Addon)
+    util.set_setting("last_route", "release")
+    util.set_setting("last_route", "release")   # nothing new: not written again
+    assert writes == ["last_route"] and util.setting("last_route") == "release"
+    assert len(made) == 3
+    assert not util.setting_on("down_to_current")
+    util.set_setting("down_to_current", "true")
+    assert util.setting_on("down_to_current")
+    util.set_setting("down_to_current", "false")
+    util.set_setting("last_route", "")
+
+
 def test_background_update_check_respects_the_setting(monkeypatch):
     started = []
 

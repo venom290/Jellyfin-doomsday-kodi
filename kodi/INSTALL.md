@@ -66,7 +66,7 @@ The 2019 SHIELD remote has no Info, Page or Channel buttons, so a few things in 
 
 | Button | Does |
 |---|---|
-| D-pad | Moves around. Down from the route tabs goes straight to the title that's up next. Left and Right on a title jump to the previous or next chapter. |
+| D-pad | Moves around. *Find on map* at the top goes to the title that's up next; to have Down from the route tabs do that too, turn on *Settings → Controls → Down from the route tabs jumps to the title up next*. Left and Right on a title jump to the previous or next chapter. |
 | OK | Opens the focused title's details, or presses the focused button. |
 | Hold OK | The focused title's actions: Watch, Choose episode, Play route from here, Mark watched and more. Anywhere else it opens the options. |
 | ⏯ Play/Pause | Watches the focused title, from where you stopped. |
@@ -164,9 +164,6 @@ Menu names differ between skins and versions. These are the usual routes:
 
 Under *Add-ons → Program add-ons → Doomsday → Settings → Home screen*:
 
-- **Show the countdown when Kodi starts** (on by default). Shortly after Kodi starts, a notification shows something like "11 days until Avengers: Doomsday · Up next: Guardians of the Galaxy". On release day it says "Avengers: Doomsday is out now".
-  - It appears at most once a day, and not while a video is playing.
-  - When it is off, the background service makes no network requests at all.
 - **Route for widgets:** *Last used* (the default) or a fixed route.
 - **Titles in Next on the route:** 1 to 25. The default is 10.
 
@@ -174,7 +171,7 @@ Under *Add-ons → Program add-ons → Doomsday → Settings → Home screen*:
 
 You don't need to reinstall anything when there is a new build.
 
-- **On start:** Doomsday asks Kodi to check the repository each time you open it. If there is a newer build, Kodi installs it in the background and a notification says so. Close and reopen Doomsday to use it.
+- **On start:** shortly after you open it, Doomsday looks for a newer build in the repository. If there is one, Kodi installs it in the background and a notification says so. Close and reopen Doomsday to use it.
 - **Right away:** *Options → Check for a new build* does the same check and waits for the result.
 - **By hand, or to roll back:** go to *Add-ons → My add-ons → Program add-ons → Doomsday → Update*. Kodi lists the builds on the server; the last three are kept, so you can go back one or two builds.
 - **Kodi on its own:** Kodi checks all repositories once a day.

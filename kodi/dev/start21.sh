@@ -24,6 +24,8 @@ mounts() {
   for m in proc sys dev dev/pts; do mountpoint -q "$ROOT/$m" || mount --bind "/$m" "$ROOT/$m"; done
   mkdir -p "$ROOT/repo" "$ROOT/tmp/.X11-unix" /tmp/.X11-unix
   mountpoint -q "$ROOT/repo" || mount --bind "$REPO" "$ROOT/repo"
+  # Read-only: when Kodi updates a linked add-on it empties the folder behind the link.
+  mount -o remount,ro,bind "$ROOT/repo"
   mountpoint -q "$ROOT/tmp/.X11-unix" || mount --bind /tmp/.X11-unix "$ROOT/tmp/.X11-unix"
 }
 
@@ -63,7 +65,14 @@ XML
 fi
 echo '<advancedsettings version="1.0"><loglevel>1</loglevel></advancedsettings>' > "$U/advancedsettings.xml"
 ln -sfn /repo/kodi/dev/script.ddhelper "$H/.kodi/addons/script.ddhelper"
-[ -n "$NO_LINK" ] || ln -sfn /repo/kodi/script.doomsday "$H/.kodi/addons/script.doomsday"
+if [ -z "$NO_LINK" ]; then
+  for a in script.doomsday plugin.video.doomsday; do
+    if [ -d "$H/.kodi/addons/$a" ] && [ ! -L "$H/.kodi/addons/$a" ]; then
+      echo "$H/.kodi/addons/$a is an installed copy: move it away, or set NO_LINK=1" >&2; exit 1
+    fi
+    ln -sfn "/repo/kodi/$a" "$H/.kodi/addons/$a"
+  done
+fi
 Xvfb "$KODI_DISPLAY" -screen 0 1920x1080x24 >/dev/null 2>&1 &
 sleep 1
 chroot "$ROOT" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME="$CHOME" DISPLAY="$KODI_DISPLAY" \

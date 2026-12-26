@@ -27,12 +27,22 @@ def debug(msg: str) -> None:
     log(msg, xbmc.LOGDEBUG)
 
 
+# An Addon object keeps the settings it read when it was made, and setSetting
+# writes all of them back. So a fresh one each time: a long-lived one would
+# not see what the settings dialog changed, and would undo it.
+
 def setting(key: str) -> str:
-    return ADDON.getSetting(key)
+    return xbmcaddon.Addon(ADDON_ID).getSetting(key)
 
 
 def set_setting(key: str, value: str) -> None:
-    ADDON.setSetting(key, value)
+    addon = xbmcaddon.Addon(ADDON_ID)
+    if addon.getSetting(key) != value:
+        addon.setSetting(key, value)
+
+
+def setting_on(key: str) -> bool:
+    return setting(key).strip().lower() == "true"
 
 
 def profile_path(*parts: str) -> str:

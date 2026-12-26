@@ -177,26 +177,6 @@ def countdown_label(title: str, release_date: str, today: _dt.date) -> str:
     return "{} in {} day{}".format(title, n, "" if n == 1 else "s")
 
 
-def countdown_text(title: str, release_date: str, today: _dt.date) -> str:
-    """'10 days until Avengers: Doomsday', '1 day until …', '… is out tomorrow', '… is out now'."""
-    try:
-        n = days_left(release_date, today)
-    except (ValueError, AttributeError, OverflowError):
-        return ""
-    if n < 0:
-        return "{} is out now".format(title)
-    if n == 0:
-        return "{} is out tomorrow".format(title)
-    return "{} day{} until {}".format(n, "" if n == 1 else "s", title)
-
-
-def notification_text(title: str, release_date: str, today: _dt.date, up_next: str = "") -> str:
-    """'10 days until Avengers: Doomsday · Up next: Guardians of the Galaxy'."""
-    bits = [countdown_text(title, release_date, today) if title else "",
-            "Up next: " + up_next if up_next else ""]
-    return " · ".join(b for b in bits if b)
-
-
 # -- the profile cache (pure apart from files) ---------------------------------------
 
 def scope_of(s: sess.Session) -> str:
