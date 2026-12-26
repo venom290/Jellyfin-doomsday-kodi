@@ -117,6 +117,12 @@ class JellyfinClient:
     def post(self, path: str, body: Optional[Any] = None, params: Optional[Dict[str, Any]] = None, **kw) -> Any:
         return self.request("POST", path, params=params, body=body, **kw)
 
+    def put(self, path: str, body: Optional[Any] = None, params: Optional[Dict[str, Any]] = None, **kw) -> Any:
+        return self.request("PUT", path, params=params, body=body, **kw)
+
+    def delete(self, path: str, params: Optional[Dict[str, Any]] = None, **kw) -> Any:
+        return self.request("DELETE", path, params=params, **kw)
+
     # Image URLs. Jellyfin's image endpoints and the plugin's art endpoints are
     # anonymous, so Kodi can load them as plain textures.
 

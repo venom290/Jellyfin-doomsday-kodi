@@ -555,11 +555,12 @@ def open_builtin(route: str = "") -> str:
     return OPEN_BUILTIN
 
 
-def node_art(api: DoomsdayApi, node: NodeState, addon_fanart: str = "") -> Dict[str, str]:
+def node_art(api: DoomsdayApi, node: NodeState, addon_fanart: str = "", tmdb_backdrops: bool = False) -> Dict[str, str]:
+    """`tmdb_backdrops`: the server (2.x) has a backdrop for titles without one in the library."""
     poster = api.poster(node, POSTER_W)
     art = {"poster": poster, "thumb": poster, "icon": poster}
-    if node.item_id and node.owned and node.has_backdrop:
-        art["fanart"] = art["landscape"] = api.backdrop(node.item_id, FANART_W)
+    if (node.item_id and node.owned and node.has_backdrop) or tmdb_backdrops:
+        art["fanart"] = art["landscape"] = api.scene(node, FANART_W)
     elif addon_fanart:
         art["fanart"] = addon_fanart
     if node.item_id and node.owned and node.has_logo:
@@ -580,7 +581,7 @@ def node_entry(data: Data, node: NodeState, addon_fanart: str = "") -> Entry:
         props.update({"TotalEpisodes": str(node.episodes.owned), "WatchedEpisodes": str(node.episodes.watched),
                       "UnWatchedEpisodes": str(max(0, node.episodes.owned - node.episodes.watched))})
     return Entry(label=node.title, url=url, playable=playable, plot=plot_line(state, node),
-                 art=node_art(data.api, node, addon_fanart), info=info, props=props)
+                 art=node_art(data.api, node, addon_fanart, data.pack.server_2x), info=info, props=props)
 
 
 def finale_art(data: Data) -> Dict[str, str]:

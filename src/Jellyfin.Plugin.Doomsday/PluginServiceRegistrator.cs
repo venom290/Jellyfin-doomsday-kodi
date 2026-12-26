@@ -14,7 +14,13 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     {
         serviceCollection.AddSingleton<PackRegistry>();
         serviceCollection.AddSingleton<PathStateService>();
+        serviceCollection.AddSingleton<PackChoices>();
+        serviceCollection.AddSingleton<CustomRoutes>();
+        serviceCollection.AddSingleton<WatchedElsewhere>();
+        serviceCollection.AddSingleton<Seerr.SeerrClient>();
+        serviceCollection.AddSingleton<Covers.RouteCovers>();
         serviceCollection.AddSingleton<PlaylistService>();
+        serviceCollection.AddSingleton<CollectionService>();
         serviceCollection.AddSingleton<Artwork.ArtworkCache>();
         serviceCollection.AddHostedService<Integrations.PluginPagesRegistration>();
         serviceCollection.AddHostedService<Integrations.HeaderButtonRegistration>();

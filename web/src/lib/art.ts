@@ -11,6 +11,13 @@ export const logoUrl = (itemId: string, width = 800) => `${serverBase}/Items/${i
 /** Poster for a title that isn't in the library, cached by the plugin (from TMDB via Jellyfin). */
 export const lockedPosterUrl = (type: 'movie' | 'tv', tmdb: number) => `${serverBase}/Doomsday/api/art/poster/${type}/${tmdb}`;
 
+/** Backdrop for a title that isn't in the library, cached by the plugin (from TMDB via Jellyfin). */
+export const lockedBackdropUrl = (type: 'movie' | 'tv', tmdb: number) => `${serverBase}/Doomsday/api/art/backdrop/${type}/${tmdb}`;
+
+/** A backdrop for a title: the library's own when you have it, else the plugin's TMDB copy. */
+export const sceneUrl = (n: NodeState, width = 1920) =>
+  n.ItemId && n.Art?.Backdrop ? backdropUrl(n.ItemId, width) : lockedBackdropUrl(n.Type, n.Tmdb);
+
 export const personUrl = (personId: string, width = 160) =>
   `${serverBase}/Items/${personId}/Images/Primary?fillWidth=${width}&quality=85`;
 

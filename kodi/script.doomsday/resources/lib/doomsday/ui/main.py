@@ -9,7 +9,7 @@ import xbmc
 import xbmcgui
 
 from ..api.http import HttpError
-from ..core.models import PackSummary
+from ..core.models import Features, PackSummary
 from ..kodi import util
 from . import bind
 from .home import ROUTE, SIGN_OUT, HomeContext, busy, describe_error, home_xml, new_window
@@ -108,6 +108,7 @@ def _session(app, playback, manifest: Dict[str, Any], holder: _Holder, wanted: s
         xbmcgui.Dialog().ok("Doomsday", "No path packs are installed on your Jellyfin server.")
         return None
     pack = _pick_pack(packs, manifest)
+    app.api.tmdb_backdrops = pack.server_2x
     route_ids = [r.id for r in pack.routes]
     if not route_ids:
         xbmcgui.Dialog().ok("Doomsday", "The '{}' pack has no routes.".format(pack.name))
@@ -119,6 +120,7 @@ def _session(app, playback, manifest: Dict[str, Any], holder: _Holder, wanted: s
         route = usable[0] if usable else route_ids[0]
     tabs = bind.tab_routes(manifest) or route_ids
     user = _user_name(app)
+    features = _features(app)
     state = None
     win = None  # the next HomeWindow, pre-built by a route tab
     focus_tab = False
@@ -135,7 +137,7 @@ def _session(app, playback, manifest: Dict[str, Any], holder: _Holder, wanted: s
         if win is None:
             win = new_window(route)
         win.setup(HomeContext(app=app, playback=playback, pack=pack, route=route, state=state, layout=layout,
-                              manifest=manifest, user=user, tabs=tabs, focus_tab=focus_tab))
+                              manifest=manifest, user=user, tabs=tabs, focus_tab=focus_tab, features=features))
         holder.window = win
         try:
             win.doModal()
@@ -170,6 +172,14 @@ def _user_name(app) -> str:
         return str(app.api.me().get("Name") or "")
     except HttpError:
         return ""
+
+
+def _features(app) -> Features:
+    """What this user may do on the server; all off if it can't say (1.x, or offline)."""
+    try:
+        return app.api.features()
+    except HttpError:
+        return Features()
 
 
 def _fetch(app, fn: Callable[[], Any]) -> Any:

@@ -83,3 +83,26 @@ def test_playlist_result():
     r = m.PlaylistSyncResult.from_json({"Name": "MCU", "ItemCount": "41", "Outcome": "created", "PlaylistId": "p"})
     assert (r.name, r.item_count, r.outcome, r.playlist_id) == ("MCU", 41, "created", "p")
     assert m.PlaylistSyncResult.from_json({}).outcome == "nothingOwned"
+
+
+def test_server_2x_fields():
+    n = m.NodeState.from_json({"Key": "k", "Title": "T", "Year": 2020, "Type": "movie", "Tmdb": 1,
+                               "Status": "watched", "MarkedWatched": True})
+    assert n.marked_watched and n.status == m.WATCHED and not n.owned and not n.in_library
+    p = m.PackSummary.from_json({"Id": "mcu", "Name": "Marvel Cinematic Universe", "ShortName": "MCU",
+                                 "Routes": [{"Id": "mine", "Name": "My order", "Count": 3, "Custom": True,
+                                             "Base": "release"}],
+                                 "Finale": {"Title": "F", "Type": "tv", "ReleaseDate": "2027-01-01",
+                                            "Streaming": True}})
+    assert p.short_name == "MCU" and p.routes[0].custom and p.routes[0].base == "release"
+    assert p.finale.streaming and p.finale.release_word == "Streaming"
+    old = m.PackSummary.from_json({"Id": "mcu", "Name": "Marvel", "Routes": [{"Id": "release", "Name": "R"}],
+                                   "Finale": {"Title": "F", "ReleaseDate": "2026-12-18"}})
+    assert old.short_name == "Marvel" and not old.routes[0].custom and old.finale.release_word == "In theaters"
+
+
+def test_features_from_me():
+    assert m.Features.from_json({"UserId": "u", "Name": "n"}) == m.Features()   # a 1.x server
+    f = m.Features.from_json({"UserId": "u", "Name": "n", "CanManageCollections": False, "CanRequest": True})
+    assert f.can_request and not f.can_manage_collections and f.can_mark_seen
+    assert m.SeerrStatus.from_json({}).state == "Unknown"

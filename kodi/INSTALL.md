@@ -23,9 +23,9 @@ This repository publishes its own build of the Doomsday server plugin, next to t
 2. Go to *Dashboard → Plugins → Catalog*, open **Doomsday** and install it.
 3. Restart Jellyfin.
 
-Versions are the upstream version plus a build number: `1.0.1.1` is upstream 1.0.1, build 1. The plugin keeps upstream's id, so:
+This build is for Jellyfin 12. Upstream numbers its builds by Jellyfin line: 2.4.2.12 is upstream 2.4.2 for Jellyfin 12. Builds here add a build number to the line: `2.4.2.12001` is upstream 2.4.2, build 1. The plugin keeps upstream's id, so:
 
-- If you already have upstream's Doomsday 1.0.1, Jellyfin shows this build as an update.
+- If you already have upstream's Doomsday 2.4.2 (or an earlier build from here, such as `1.0.1.3`), Jellyfin shows this build as an update.
 - If you also keep upstream's repository (`https://raw.githubusercontent.com/tjklint/jellyfin-doomsday/gh-pages/manifest.json`), a newer upstream release would replace this build. Remove upstream's repository to stay on this one.
 - Either plugin works with the Kodi add-on. This build is where Kodi-specific server features will land.
 
@@ -35,7 +35,7 @@ Maintainers publish a new plugin build with:
 python3 kodi/tools/publish_plugin.py --branch gh-pages --base-url https://venom290.github.io/Jellyfin-doomsday-kodi/
 ```
 
-This needs Node 22+ and the .NET 10 SDK. The script builds the map, builds the plugin, runs its tests, and updates `jellyfin/manifest.json`. It keeps the last three versions.
+This needs Node 22+ and the .NET 10 SDK, and upstream's release tags (`git fetch upstream --tags`): the version comes from the newest one. The script builds the map, builds the plugin for Jellyfin 12, runs its tests, and updates `jellyfin/manifest.json`. It keeps the last three versions.
 
 ## One-time setup on the SHIELD
 

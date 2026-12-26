@@ -22,7 +22,7 @@ from ..api.doomsday import next_episode
 from ..api.http import HttpError
 from ..core import countdown as cdown
 from ..core import logic
-from ..core.models import OWNED, NodeState, PackSummary, PathState
+from ..core.models import OWNED, Features, NodeState, PackSummary, PathState
 from ..kodi import util
 from . import actions, bind, detail, ids
 from .signin import ask
@@ -96,6 +96,7 @@ class HomeContext:
     user: str = ""
     tabs: List[str] = field(default_factory=list)   # route id of tab TAB_BASE + i
     focus_tab: bool = False       # opened from a route tab: focus that tab, not the hero
+    features: Features = field(default_factory=Features)   # what this user may do on the server (2.x)
 
 
 class HomeWindow(xbmcgui.WindowXML):
@@ -431,8 +432,10 @@ class HomeWindow(xbmcgui.WindowXML):
     # -- actions -----------------------------------------------------------------------
 
     def _actions(self, node: NodeState, in_detail: bool = False) -> List[actions.Action]:
+        f = self.ctx.features
         return actions.title_actions(node, in_library=self._in_library(node),
-                                     can_play=self.ctx.playback is not None, in_detail=in_detail)
+                                     can_play=self.ctx.playback is not None, in_detail=in_detail,
+                                     can_mark_seen=f.can_mark_seen, can_request=f.can_request)
 
     def _title_menu(self, node: NodeState) -> None:
         acts = self._actions(node)
@@ -453,6 +456,10 @@ class HomeWindow(xbmcgui.WindowXML):
             self._mark(node, action == actions.MARK_WATCHED)
         elif action == actions.OPEN_IN_LIBRARY:
             self._open_in_library(node)
+        elif action in (actions.SEEN, actions.UNSEEN):
+            self._seen(node, action == actions.SEEN)
+        elif action == actions.REQUEST:
+            self._request(node)
         elif action == actions.DETAILS:
             self._detail(node)
         elif action == actions.OPTIONS:
@@ -602,6 +609,60 @@ class HomeWindow(xbmcgui.WindowXML):
         else:
             util.notify("Marked {} {}.".format(node.title, "watched" if watched else "unwatched"), 2500)
 
+    def _seen(self, node: NodeState, watched: bool) -> None:
+        """Mark a title watched by hand (seen outside Jellyfin), or take the mark
+        back. The server counts it on every route the title is on."""
+        app = self.ctx.app
+        try:
+            with busy():
+                app.api.mark_seen(self.ctx.pack.id, node.key, watched)
+                self.refresh(silent=True)
+        except HttpError as e:
+            util.log("marking {} seen={} failed: {}".format(node.key, watched, e), xbmc.LOGWARNING)
+            util.notify(describe_error(e, app.session.borrowed), icon=xbmcgui.NOTIFICATION_ERROR)
+            return
+        util.log("marked {} {}".format(node.key, "seen elsewhere" if watched else "not seen"))
+        util.notify("Marked {} watched.".format(node.title) if watched
+                    else "{} is no longer marked watched.".format(node.title), 2500)
+
+    def _request(self, node: NodeState) -> None:
+        """Where the title stands in Seerr; if it can be requested, offer to."""
+        app = self.ctx.app
+        try:
+            with busy():
+                status = app.api.request_status(self.ctx.pack.id, node.key)
+        except HttpError as e:
+            util.log("Seerr lookup for {} failed: {}".format(node.key, e), xbmc.LOGWARNING)
+            util.notify(describe_error(e, app.session.borrowed), icon=xbmcgui.NOTIFICATION_ERROR)
+            return
+        if status.requestable:
+            text = "Request {} in Seerr?".format(node.title)
+            if status.state != "None":
+                text = actions.seerr_text(node.title, status) + "[CR][CR]" + text
+            if not ask("Doomsday", text, nolabel="Cancel", yeslabel=actions.request_label(status)):
+                return
+            try:
+                with busy():
+                    status = app.api.request(self.ctx.pack.id, node.key)
+            except HttpError as e:
+                util.log("Seerr request for {} failed: {}".format(node.key, e), xbmc.LOGWARNING)
+                util.notify("Couldn't send the request. Try again.", icon=xbmcgui.NOTIFICATION_ERROR)
+                return
+            util.log("requested {} in Seerr: {}".format(node.key, status.state))
+        xbmcgui.Dialog().ok("Doomsday", actions.seerr_text(node.title, status))
+
+    def _save_collection(self) -> None:
+        c = self.ctx
+        try:
+            with busy():
+                result = c.app.api.sync_collection(c.pack.id, c.route)
+        except HttpError as e:
+            util.log("collection sync failed: {}".format(e), xbmc.LOGWARNING)
+            util.notify(describe_error(e, c.app.session.borrowed), icon=xbmcgui.NOTIFICATION_ERROR)
+            return
+        text = bind.collection_done_text(result)
+        util.notify(text or "Nothing on this route is in your library yet.", 5000)
+
     def _open_in_library(self, node: NodeState) -> None:
         pb = self.ctx.playback
         if pb is None:
@@ -665,7 +726,7 @@ class HomeWindow(xbmcgui.WindowXML):
         if not fin:
             return
         try:
-            when = "In theaters " + cdown.format_date(fin.release_date)
+            when = fin.release_word + " " + cdown.format_date(fin.release_date)
             days = cdown.days_until(fin.release_date)
             out = cdown.released(fin.release_date)
         except (AttributeError, TypeError, ValueError):  # no date yet (or null)
@@ -797,9 +858,11 @@ class HomeWindow(xbmcgui.WindowXML):
 
     def _options(self) -> None:
         missing = logic.missing(self.state)
-        menu = [("refresh", "Refresh"), ("missing", "Not in your library ({})".format(len(missing))),
-                ("check", "Connection check"), ("update", "Check for a new build"), ("settings", "Settings"),
-                ("signout", "Sign out")]
+        menu = [("refresh", "Refresh"), ("missing", "Not in your library ({})".format(len(missing)))]
+        if self.ctx.features.can_manage_collections:
+            menu.append(("collection", "Save as collection"))
+        menu += [("check", "Connection check"), ("update", "Check for a new build"), ("settings", "Settings"),
+                 ("signout", "Sign out")]
         i = xbmcgui.Dialog().select(actions.OPTIONS_HEADING, [label for _, label in menu])
         choice = menu[i][0] if 0 <= i < len(menu) else None
         if choice == "refresh":
@@ -809,6 +872,8 @@ class HomeWindow(xbmcgui.WindowXML):
                 util.notify("Up to date.", 2000)
         elif choice == "missing":
             self._missing(missing)
+        elif choice == "collection":
+            self._save_collection()
         elif choice == "check":
             from . import check
             check.run()

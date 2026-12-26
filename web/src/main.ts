@@ -10,6 +10,8 @@ import { configureEmbedded } from './lib/api';
 export interface MountOptions {
   /** Running inside Jellyfin's web client (via Plugin Pages) instead of on its own page. */
   embedded?: boolean;
+  /** Open this franchise (pack id), e.g. from a franchise's own menu link. */
+  pack?: string;
 }
 
 const instances = new WeakMap<Element, ReturnType<typeof mount>>();
@@ -21,7 +23,7 @@ function mountDoomsday(target: HTMLElement, opts: MountOptions = {}) {
   if (opts.embedded) configureEmbedded();
   target.classList.add('doomsday-root');
   if (opts.embedded) target.classList.add('doomsday-embedded');
-  instances.set(target, mount(App, { target, props: { embedded: !!opts.embedded } }));
+  instances.set(target, mount(App, { target, props: { embedded: !!opts.embedded, pack: opts.pack } }));
 }
 
 declare global {

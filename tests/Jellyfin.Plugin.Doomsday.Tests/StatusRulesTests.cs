@@ -40,4 +40,15 @@ public class StatusRulesTests
     {
         Assert.Null(StatusRules.NextUp([NodeStatus.Watched, NodeStatus.Missing]));
     }
+
+    [Theory]
+    [InlineData(NodeStatus.Missing, true, NodeStatus.Watched, true)]
+    [InlineData(NodeStatus.Owned, true, NodeStatus.Watched, true)]
+    [InlineData(NodeStatus.InProgress, true, NodeStatus.Watched, true)]
+    [InlineData(NodeStatus.Watched, true, NodeStatus.Watched, false)]
+    [InlineData(NodeStatus.Missing, false, NodeStatus.Missing, false)]
+    public void AMarkCountsAsWatched(NodeStatus from, bool marked, NodeStatus status, bool byHand)
+    {
+        Assert.Equal((status, byHand), StatusRules.WithMark(from, marked));
+    }
 }

@@ -361,6 +361,14 @@ def playlist_done_text(result) -> str:
                                             result.item_count, "item" if result.item_count == 1 else "items")
 
 
+def collection_done_text(result) -> str:
+    """'Collection saved: Marvel · Release order (54 items)', or "" when nothing was owned."""
+    if result is None or result.outcome == "nothingOwned" or not result.playlist_id:
+        return ""
+    return "Collection {}: {} ({} {})".format("saved" if result.outcome == "created" else "updated", result.name,
+                                              result.item_count, "item" if result.item_count == 1 else "items")
+
+
 # -- the home window ----------------------------------------------------------------------
 
 
@@ -383,7 +391,7 @@ def home(state: PathState, layout: Dict[str, Any], manifest: Dict[str, Any], art
     props[ids.HERO_EMPTY] = "" if feat else "1"
     if feat:
         has_item = bool(feat.item_id)
-        props[ids.HERO_BACKDROP] = art.backdrop(feat.item_id, BACKDROP_W) if has_item and feat.has_backdrop else ""
+        props[ids.HERO_BACKDROP] = art.scene(feat, BACKDROP_W)
         props[ids.HERO_LOGO] = art.logo(feat.item_id) if has_item and feat.has_logo else ""
         props[ids.HERO_TITLE] = _lookup(manifest, "hero_title", feat.key)
         props[ids.HERO_TITLETEXT] = feat.title
@@ -421,14 +429,18 @@ def home(state: PathState, layout: Dict[str, Any], manifest: Dict[str, Any], art
             if 0 <= n < len(stops):
                 road_of[n] = _tex((stops[n].get("road") or {}).get(v))
         nodes = [by_key[s["key"]] for s in stops[off:off + cnt] if s["key"] in by_key]
-        owned_c = sum(1 for n in nodes if n.status != MISSING)
+        owned_c = sum(1 for n in nodes if n.in_library)
         watched_c = sum(1 for n in nodes if n.status == WATCHED)
+        # The last owned title with a backdrop sets the scene; with none, the
+        # chapter's last title, from the plugin's TMDB copy (Chapter.svelte).
         scene = None
         for n in reversed(nodes):
             if n.item_id and n.has_backdrop:
                 scene = n
                 break
-        props[ids.ch(c, "scene")] = art.backdrop(scene.item_id, SCENE_W) if scene else ""
+        if scene is None and nodes:
+            scene = nodes[-1]
+        props[ids.ch(c, "scene")] = art.scene(scene, SCENE_W) if scene else ""
         props.update(_digits(manifest, FACTS_DIGITS, ids.ch(c, "owned"), owned_c))
         props.update(_digits(manifest, FACTS_DIGITS, ids.ch(c, "watched"), watched_c))
         props[ids.ch(c, "done")] = "1" if cnt > 0 and watched_c == cnt else ""
@@ -455,7 +467,7 @@ def home(state: PathState, layout: Dict[str, Any], manifest: Dict[str, Any], art
         props[k] = ""
     if fin:
         try:
-            props[ids.TICKER_DATE] = "In theaters " + cdown.format_date(fin.release_date)
+            props[ids.TICKER_DATE] = fin.release_word + " " + cdown.format_date(fin.release_date)
         except ValueError:
             pass
         props[ids.FIN_BG] = art.curated(fin.backdrop) if fin.backdrop else ""
@@ -530,9 +542,8 @@ def same_faces(a: Sequence[Face], b: Sequence[Face]) -> bool:
 
 
 def detail(node: NodeState, state: Optional[PathState], manifest: Dict[str, Any], art) -> DetailModel:
-    has_item = bool(node.item_id)
     p: Props = {
-        ids.D_BACKDROP: art.backdrop(node.item_id, BACKDROP_W) if has_item and node.has_backdrop else "",
+        ids.D_BACKDROP: art.scene(node, BACKDROP_W),
         ids.D_POSTER: art.poster(node, POSTER_W) or "",
         ids.D_STATUS: status_prop(node.status),
         ids.D_NEXT: "1" if state is not None and state.next_up_key == node.key else "",

@@ -1,0 +1,102 @@
+<!doctype html>
+<!-- Source for the playlist and collection covers in src/Jellyfin.Plugin.Doomsday/Covers/.
+     Open as cover.html?pack=mcu&route=release&shape=square (1000x1000, playlists) or shape=poster
+     (1000x1500, collections); scripts/covers.sh renders every pack's routes in both shapes.
+     Everything comes from the pack (packs/<id>.json) and its emblem (web/public/emblems), so a new
+     franchise needs nothing here. Opening it from disk needs --allow-file-access-from-files. -->
+<meta charset="utf-8">
+<style>
+@font-face { font-family: BSD; src: url(big-shoulders-display-latin-800-normal.woff2); font-weight: 800; }
+html, body { margin: 0; background: #07090a; overflow: hidden; }
+.cover { position: relative; width: 1000px; height: 1000px; overflow: hidden; --accent: #e62429; --glow: #42e39b; --kick: #5ce39a;
+  background:
+    radial-gradient(70% 55% at 50% 34%, color-mix(in srgb, var(--glow) 30%, transparent), transparent 70%),
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--glow) 20%, transparent) 1.2px, transparent 1.6px) 0 0/10px 10px,
+    linear-gradient(160deg, #050706 0%, color-mix(in srgb, var(--glow) 12%, #050706) 55%, color-mix(in srgb, var(--glow) 6%, #030504) 100%); }
+.cover.poster { height: 1500px; }
+.cover::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 180px rgba(0,0,0,.85); }
+.mask { position: absolute; left: 50%; top: 56px; width: 350px; height: 350px; transform: translateX(-50%);
+  filter: drop-shadow(0 0 70px color-mix(in srgb, var(--glow) 50%, transparent)) drop-shadow(0 24px 36px rgba(0,0,0,.85)); }
+.emblem { width: 100%; height: 100%; background: linear-gradient(162deg, #a9bdb6 0%, #4d625b 45%, #18231f 100%);
+  -webkit-mask: var(--emblem) center / contain no-repeat; mask: var(--emblem) center / contain no-repeat; }
+.poster .mask { top: 150px; width: 520px; height: 520px; }
+.text { position: absolute; left: 0; right: 0; top: 432px; text-align: center; z-index: 1; }
+.poster .text { top: 760px; }
+.kicker { font: 800 34px BSD; letter-spacing: .42em; color: var(--kick); text-transform: uppercase; margin-left: .42em; }
+.title { margin-top: 12px; font: 800 136px/0.86 BSD; color: #f4f4f1; text-transform: uppercase;
+  letter-spacing: .01em; text-shadow: 0 6px 40px rgba(0,0,0,.7); }
+.poster .title { font-size: 176px; margin-top: 14px; }
+.poster .bar { margin-top: 30px; }
+.poster .sub { margin-top: 24px; }
+.bar { width: 200px; height: 10px; margin: 26px auto 0; background: var(--accent); }
+.sub { margin-top: 20px; font: 800 36px BSD; letter-spacing: .16em; color: #9aa7a0; text-transform: uppercase; }
+/* Drawn at its own proportions (1000x240) so the stops stay round and on the road; the square
+   cover tucks it lower so the road sits where it did. */
+.road { position: absolute; left: 0; bottom: -12px; width: 1000px; height: 240px; }
+.poster .road { bottom: 0; }
+.cover.mcu.chronological { --accent: #f4b13e; }
+.cover.mcu.essentials { --accent: #5ce39a; }
+</style>
+<div class="cover" id="cover">
+  <div class="mask"><div class="emblem"></div></div>
+  <div class="text">
+    <div class="kicker" id="kicker"></div>
+    <div class="title" id="title"></div>
+    <div class="bar"></div>
+    <div class="sub" id="sub"></div>
+  </div>
+  <svg class="road" viewBox="0 0 1000 240">
+    <path id="road" d="M-20 170 C 160 110 260 210 430 160 S 700 90 800 150 S 940 210 1020 170" fill="none" stroke="#1b2420" stroke-width="30" stroke-linecap="round"/>
+    <path d="M-20 170 C 160 110 260 210 430 160 S 700 90 800 150 S 940 210 1020 170" fill="none" stroke="#3b4a43" stroke-width="3" stroke-dasharray="16 14"/>
+    <path id="done" d="M-20 170 C 160 110 260 210 430 160 S 700 90 800 150 S 940 210 1020 170" fill="none" stroke="var(--accent)" stroke-width="6"/>
+    <g id="stops"></g>
+  </svg>
+</div>
+<script type="module">
+  // Everything comes from the pack file, so adding a franchise needs no change here.
+  const q = new URLSearchParams(location.search);
+  const packId = q.get('pack') ?? 'mcu';
+  const routeId = q.get('route') ?? 'release';
+  const pack = await (await fetch(`../../packs/${packId}.json`)).json();
+  const route = pack.routes[routeId] ?? pack.routes.release;
+  const emblem = pack.theme?.emblem ?? 'mask';
+  const accent = pack.theme?.accent ?? '#e62429';
+  const branded = emblem === 'mask';  // Doomsday's own mask keeps the Doomsday green and name.
+
+  const cover = document.getElementById('cover');
+  cover.classList.add(packId, routeId, q.get('shape') === 'poster' ? 'poster' : 'square');
+  // A rule rather than inline styles, so per-route accents above (the MCU's) still win.
+  const look = document.createElement('style');
+  look.textContent = `.cover { --accent: ${accent}; ${branded ? '' : `--glow: ${accent}; --kick: ${accent};`} }`;
+  document.head.append(look);
+  cover.style.setProperty('--emblem', `url("../../web/public/emblems/${emblem}.svg")`);
+
+  const short = pack.shortName ?? pack.name;
+  document.getElementById('kicker').textContent =
+    branded ? `${short} · Doomsday` : pack.name.length <= 22 ? pack.name : short;
+  // The last word gets its own line: "Release / order", "Road to / Doomsday".
+  const words = route.name.split(' ');
+  const last = words.pop();
+  document.getElementById('title').append(...(words.length ? [words.join(' '), document.createElement('br')] : []), last);
+  const defaults = { release: 'As it came out', chronological: 'In story order' };
+  document.getElementById('sub').textContent = route.tagline ?? defaults[routeId] ?? '';
+  // Stops sit on the road itself: three passed, the one you're at, then three to go.
+  const road = document.getElementById('road');
+  const total = road.getTotalLength();
+  const at = (f) => road.getPointAtLength(f * total);
+  const here = 0.44;
+  const done = document.getElementById('done');
+  done.setAttribute('stroke-dasharray', `${here * total} ${total}`);
+  const stops = document.getElementById('stops');
+  const stop = (f, r, fill, stroke) => {
+    const { x, y } = at(f);
+    const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    Object.entries({ cx: x, cy: y, r, fill, stroke, 'stroke-width': 5 }).forEach(([k, v]) => c.setAttribute(k, v));
+    stops.append(c);
+  };
+  [0.12, 0.28].forEach((f) => stop(f, 12, '#f4f4f1', '#07090a'));
+  [0.62, 0.79, 0.93].forEach((f) => stop(f, 11, '#26312c', '#07090a'));
+  stop(here, 15, 'var(--accent)', '#f4f4f1');
+  await document.fonts.ready;
+  document.body.dataset.ready = '1';
+</script>

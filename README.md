@@ -54,6 +54,8 @@ This is early development. Builds are published often for testing on the SHIELD.
 | Connection check (Jellyfin for Kodi, server, plugin, library mapping) | Working |
 | Play route (from up next or any title), action menu per title, mark watched/unwatched, open in the Kodi library, remote shortcuts | Ready to test on the SHIELD |
 | Home-screen widgets (Up next, Continue watching, Next on the route, Not in your library), start-up countdown | Ready to test on the SHIELD |
+| With Doomsday 2.x on the server: backdrops for titles not in your library, *Mark watched (seen elsewhere)*, *Request in Seerr*, *Save as collection*, finales that premiere on streaming | Ready to test on the SHIELD |
+| Upstream's other franchises (Doomsday 2.x has 20 packs) | Not yet: Kodi shows the MCU only |
 | Server extras: greyscale art for locked titles, finale playable once owned | Planned |
 
 The full design is in [docs/kodi/PORTING_PLAN.md](docs/kodi/PORTING_PLAN.md).

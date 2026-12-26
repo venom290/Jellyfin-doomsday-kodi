@@ -7,18 +7,24 @@
   let { finale }: { finale: Finale } = $props();
 </script>
 
-<section class="ticker" aria-label="Countdown to {finale.Title}">
+<!-- The section is the size container; the panel inside it changes layout (an element can't
+     query its own size). -->
+<section class="ticker-wrap" aria-label="Countdown to {finale.Title}">
+<div class="ticker">
   <div class="copy">
     <p class="kicker">The final stop</p>
     <p class="title">{finale.Title}</p>
-    <p class="date">In theaters {formatDate(finale.ReleaseDate)}</p>
+    <p class="date">{finale.Streaming ? 'Streaming' : 'In theaters'} {formatDate(finale.ReleaseDate)}</p>
   </div>
   <div class="clock"><Countdown date={finale.ReleaseDate} title={finale.Title} /></div>
+</div>
 </section>
 
 <style>
-  .ticker {
+  .ticker-wrap {
     container: ticker / inline-size;
+  }
+  .ticker {
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);

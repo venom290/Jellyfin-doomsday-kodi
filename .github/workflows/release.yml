@@ -8,7 +8,7 @@ on:
   push:
     tags: ["v*.*.*"]
 
-# Publishing a release also pushes its tag; run once per tag.
+# One run at a time per tag.
 concurrency:
   group: release-${{ github.event.release.tag_name || github.ref_name }}
 
@@ -16,7 +16,31 @@ permissions:
   contents: write
 
 jobs:
+  # Publishing a release also pushes its tag, which starts a second run. That run would rebuild the
+  # zip (different bytes) and rewrite the manifest checksum, leaving a window where they disagree.
+  # A tag push only builds when no release exists for it yet.
+  check:
+    # Upstream's own: in this repository gh-pages serves the Kodi repository and our plugin
+    # build (kodi/tools/publish_repo.py, publish_plugin.py), which this job would overwrite.
+    if: github.repository == 'tjklint/jellyfin-doomsday'
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" = "push" ] && gh release view "${{ github.ref_name }}" -R "$GITHUB_REPOSITORY" --json isDraft -q 'select(.isDraft == false)' | grep -q .; then
+            echo "Release ${{ github.ref_name }} is published; its release run builds it."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
   release:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,7 +51,7 @@ jobs:
         run: |
           tag="${{ github.event.release.tag_name || github.ref_name }}"
           v="${tag#v}"
-          echo "VERSION=$v.0" >> "$GITHUB_ENV"     # Jellyfin plugin versions have four parts
+          echo "VERSION=$v" >> "$GITHUB_ENV"     # each build adds a fourth part: its Jellyfin line
           echo "TAG=$tag" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@v4
@@ -40,19 +64,37 @@ jobs:
         working-directory: web
         run: npm ci && npm run build
 
+      - name: Covers
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          scripts/covers.sh
+
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+          # Runtimes for the Jellyfin 10.10 (.NET 8) and 10.11 (.NET 9) test runs.
+          dotnet-version: |
+            8.0.x
+            9.0.x
 
       - name: Build and test
         run: |
-          dotnet build -c Release -p:AssemblyVersion=$VERSION -p:FileVersion=$VERSION
+          dotnet build -c Release -p:PluginVersion=$VERSION
           dotnet test -c Release --no-build
 
+      # One zip per Jellyfin line: <framework> <line> <targetAbi>.
       - name: Package
         run: |
-          zip -j "doomsday_$VERSION.zip" src/Jellyfin.Plugin.Doomsday/bin/Release/net10.0/Jellyfin.Plugin.Doomsday.dll
-          unzip -l "doomsday_$VERSION.zip"
+          : > builds.txt
+          while read -r tfm line abi; do
+            zip -j "doomsday_$VERSION.$line.zip" "src/Jellyfin.Plugin.Doomsday/bin/Release/$tfm/Jellyfin.Plugin.Doomsday.dll"
+            unzip -l "doomsday_$VERSION.$line.zip"
+            echo "$line $abi" >> builds.txt
+          done <<'BUILDS'
+          net8.0 10 10.10.0.0
+          net9.0 11 10.11.0.0
+          net10.0 12 12.4.0.0
+          BUILDS
 
       - name: GitHub release
         env:
@@ -60,19 +102,23 @@ jobs:
         # Keep a release written by hand (e.g. a prepared draft); otherwise create one with generated notes.
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "doomsday_$VERSION.zip" --clobber
+            gh release upload "$TAG" doomsday_$VERSION.*.zip --clobber
           else
-            gh release create "$TAG" "doomsday_$VERSION.zip" --title "$TAG" --generate-notes
+            gh release create "$TAG" doomsday_$VERSION.*.zip --title "$TAG" --generate-notes
           fi
 
       - name: Update plugin manifest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG/doomsday_$VERSION.zip"
           notes=$(gh release view "$TAG" --json body -q .body | head -c 2000)
           git fetch origin gh-pages && git worktree add pages origin/gh-pages || { git worktree add --orphan -b gh-pages pages; }
-          python3 scripts/update_manifest.py pages/manifest.json "$VERSION" "$url" "doomsday_$VERSION.zip" "$notes"
+          # Oldest line first, so the newest build ends up on top.
+          while read -r line abi; do
+            zip="doomsday_$VERSION.$line.zip"
+            url="https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG/$zip"
+            python3 scripts/update_manifest.py pages/manifest.json "$VERSION.$line" "$abi" "$url" "$zip" "$notes"
+          done < builds.txt
           cd pages
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

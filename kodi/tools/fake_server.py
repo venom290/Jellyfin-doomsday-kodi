@@ -28,6 +28,13 @@ Played state (Jellyfin 10.9+ API), so the map changes after "Mark watched":
   DELETE /UserPlayedItems/{itemId}?userId=   series (all its episodes) played /
                                              unplayed; /routes and /Shows/{id}/Episodes
                                              follow.
+The plugin's 2.x additions:
+  PUT|DELETE /Doomsday/api/me/packs/{pack}/titles/{key}/watched   mark a title seen
+                                             elsewhere (MarkedWatched on /routes)
+  GET|POST   /Doomsday/api/me/packs/{pack}/titles/{key}/request   Seerr: "None", then
+                                             "Pending" once requested (--seerr; "Off" without)
+  POST /Doomsday/api/packs/{pack}/routes/{route}/collection        like /playlist
+  GET  /Doomsday/api/art/backdrop/{type}/{tmdb}                    a title's backdrop
 """
 
 import argparse
@@ -52,6 +59,7 @@ sys.path.insert(0, HERE)
 import textimg as T  # noqa: E402
 
 USER_ID = "4a6f686e2d446f652d55736572000001"
+TITLE_RE = re.compile(r"^/Doomsday/api/me/packs/([\w-]+)/titles/([\w-]+)/(watched|request)$")
 SERVER_ID = "f00dfeedf00dfeedf00dfeedf00dfeed"
 
 
@@ -82,11 +90,17 @@ class Library:
             self.status[k] = st
         self.ep_played = {}     # episode id -> played, once a series was marked
         self.marked_tv = set()  # series node keys whose episodes were marked
+        self.seen = set()       # node keys marked watched by hand (seen elsewhere)
+        self.requests = {}      # node key -> Seerr state
+        self.seerr = False      # --seerr: requests are set up
 
     def node_state(self, n):
         st = self.status.get(n["key"], "owned")
+        marked = n["key"] in self.seen and st != "watched"   # StatusRules.WithMark
         d = {"Key": n["key"], "Title": n["title"], "Year": n["year"], "Type": n["type"], "Group": n.get("group"),
-             "Seasons": n.get("seasons"), "Tmdb": n["tmdb"], "Status": st}
+             "Seasons": n.get("seasons"), "Tmdb": n["tmdb"], "Status": "watched" if marked else st}
+        if marked:
+            d["MarkedWatched"] = True
         if st != "missing":
             d["ItemId"] = gid("item", n["key"])
             d["Art"] = {"Backdrop": True, "Logo": self.logos and n["key"] in ("iron-man", "loki", "avengers")}
@@ -117,23 +131,33 @@ class Library:
         out = {"PackId": self.pack["id"],
                "Route": {"Id": rid, "Name": r["name"], "Description": r.get("description"), "Count": len(nodes)},
                "Nodes": nodes,
-               "Progress": {"Total": len(nodes), "Owned": sum(n["Status"] != "missing" for n in nodes),
+               "Progress": {"Total": len(nodes), "Owned": sum(1 for n in nodes if n.get("ItemId")),
                             "Watched": sum(n["Status"] == "watched" for n in nodes)},
                "NextUpKey": nxt}
         if fin:
             out["Finale"] = {"Title": fin["title"], "Tmdb": fin.get("tmdb"), "Type": fin["type"],
-                             "ReleaseDate": fin["releaseDate"], "Backdrop": fin.get("backdrop")}
+                             "ReleaseDate": fin["releaseDate"], "Backdrop": fin.get("backdrop"),
+                             "Streaming": bool(fin.get("streaming"))}
             out["FinaleIntroduces"] = [{"Name": c["name"], "Actor": c["actor"], "ActorSlug": actor_slug(c["actor"]),
                                         "Image": c.get("image")} for c in fin.get("introduces") or []]
         return out
 
     def packs(self):
         fin = self.pack.get("finale")
+        theme = self.pack.get("theme") or {}
         return [{"Id": self.pack["id"], "Name": self.pack["name"],
                  "Routes": [{"Id": k, "Name": r["name"], "Description": r.get("description"), "Count": len(r["keys"])}
                             for k, r in self.pack["routes"].items()],
                  "Finale": {"Title": fin["title"], "Type": fin["type"], "ReleaseDate": fin["releaseDate"],
-                            "Tmdb": fin.get("tmdb"), "Backdrop": fin.get("backdrop")} if fin else None}]
+                            "Tmdb": fin.get("tmdb"), "Backdrop": fin.get("backdrop"),
+                            "Streaming": bool(fin.get("streaming"))} if fin else None,
+                 "ShortName": self.pack.get("shortName") or self.pack["name"],
+                 "Theme": {"Accent": theme.get("accent", "#e62429"), "Emblem": theme.get("emblem", "mask")},
+                 "Titles": len({(n["type"], n["tmdb"]) for n in self.nodes}),
+                 "Category": "Superheroes"}]
+
+    def node(self, key):
+        return next((n for n in self.nodes if n["key"] == key), None)
 
     def by_item(self, item_id):
         for n in self.nodes:
@@ -331,6 +355,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404)
             return self.image(("lp", n["key"]), lambda: demo_image(self.demo_art, "poster", n["key"], 300, 1.5)
                               or placeholder(n["title"], 300, 450, n["key"], "poster"))
+        m = re.match(r"^/Doomsday/api/art/backdrop/(movie|tv)/(\d+)$", p)
+        if m:
+            n = next((x for x in lib.nodes if str(x["tmdb"]) == m.group(2)), None)
+            if not n:
+                return self.send(404)
+            return self.image(("lb", n["key"]), lambda: demo_image(self.demo_art, "backdrop", n["key"], 1280, 9 / 16)
+                              or placeholder(n["title"], 1280, 720, n["key"] + "b", "backdrop"))
         m = re.match(r"^/Doomsday/api/art/person/([a-z0-9-]+)$", p)
         if m:
             s = m.group(1)
@@ -373,7 +404,13 @@ class Handler(BaseHTTPRequestHandler):
                                    "Type": "Movie" if n["type"] == "movie" else "Series",
                                    "UserData": {"Played": st == "watched", "PlaybackPositionTicks": ticks}})
         if p == "/Doomsday/api/me":
-            return self.send(200, {"UserId": USER_ID, "Name": "tester"})
+            return self.send(200, {"UserId": USER_ID, "Name": "tester", "CanManageCollections": True,
+                                   "CanRequest": lib.seerr})
+        m = TITLE_RE.match(p)
+        if m and m.group(3) == "request":
+            if not lib.node(m.group(2)):
+                return self.send(404)
+            return self.send(200, {"State": lib.requests.get(m.group(2), "None") if lib.seerr else "Off"})
         if p == "/Doomsday/api/packs":
             return self.send(200, lib.packs())
         m = re.match(r"^/Doomsday/api/packs/([\w-]+)/routes/([\w-]+)$", p)
@@ -411,8 +448,30 @@ class Handler(BaseHTTPRequestHandler):
                         "Key": m.group(1).replace("-", "").lower(), "ItemId": m.group(1)})
         return True
 
+    def seen_state(self, seen):
+        """PUT (seen) / DELETE (not) /Doomsday/api/me/packs/{pack}/titles/{key}/watched."""
+        m = TITLE_RE.match(urlparse(self.path).path)
+        if not m or m.group(3) != "watched":
+            return False
+        if not self.authed():
+            self.send(401)
+            return True
+        if not self.lib.node(m.group(2)):
+            self.send(404)
+            return True
+        with self.state_lock:
+            (self.lib.seen.add if seen else self.lib.seen.discard)(m.group(2))
+        self.send(204)
+        return True
+
+    def do_PUT(self):
+        if self.no_plugin or not self.seen_state(True):
+            return self.send(404)
+
     def do_DELETE(self):
         if self.played_state(False):
+            return
+        if not self.no_plugin and self.seen_state(False):
             return
         return self.send(404)
 
@@ -456,14 +515,23 @@ class Handler(BaseHTTPRequestHandler):
             with self.state_lock:
                 self.issued.discard(tok)
             return self.send(204)
-        m = re.match(r"^/Doomsday/api/packs/([\w-]+)/routes/([\w-]+)/playlist$", u.path)
+        m = re.match(r"^/Doomsday/api/packs/([\w-]+)/routes/([\w-]+)/(playlist|collection)$", u.path)
         if m:
             r = self.lib.route(m.group(2))
             if not r:
                 return self.send(404)
-            owned = sum(1 for n in r["Nodes"] if n["Status"] != "missing")
-            return self.send(200, {"PlaylistId": gid("pl", m.group(2)), "Name": "{} · {}".format(
+            owned = sum(1 for n in r["Nodes"] if n.get("ItemId"))
+            return self.send(200, {"PlaylistId": gid(m.group(3)[:2], m.group(2)), "Name": "{} · {}".format(
                 self.lib.pack["name"], r["Route"]["Name"]), "ItemCount": owned, "Outcome": "created"})
+        m = TITLE_RE.match(p)
+        if m and m.group(3) == "request":
+            if not self.lib.node(m.group(2)):
+                return self.send(404)
+            if not self.lib.seerr:
+                return self.send(200, {"State": "Off"})
+            with self.state_lock:
+                self.lib.requests[m.group(2)] = "Pending"
+            return self.send(200, {"State": "Pending"})
         return self.send(404)
 
 
@@ -477,9 +545,11 @@ def main():
     ap.add_argument("--qc-polls", type=int, default=2, help="Quick Connect polls before it is approved")
     ap.add_argument("--no-plugin", action="store_true", help="answer 404 for /Doomsday/ (plugin missing)")
     ap.add_argument("--demo-art", default="", help="folder from kodi/dev/demo_art.py: real artwork for screenshots")
+    ap.add_argument("--seerr", action="store_true", help="Seerr requests are set up (CanRequest)")
     args = ap.parse_args()
     with open(args.pack, encoding="utf-8") as f:
         Handler.lib = Library(json.load(f), watched=args.watched)
+    Handler.lib.seerr = args.seerr
     Handler.token = args.token
     Handler.password = args.password
     Handler.qc_polls = args.qc_polls
